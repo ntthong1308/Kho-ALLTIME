@@ -1,0 +1,66 @@
+package com.example.khoquancaphebe.controller;
+
+import com.example.khoquancaphebe.dto.product.*;
+import com.example.khoquancaphebe.service.ProductService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/products")
+@RequiredArgsConstructor
+public class ProductController {
+
+    private final ProductService productService;
+
+    @GetMapping
+    public ResponseEntity<List<ProductResponse>> listProducts(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Boolean activeOnly
+    ) {
+        return ResponseEntity.ok(productService.listProducts(search, status, activeOnly));
+    }
+
+    @GetMapping("/order-suggestions")
+    public ResponseEntity<List<ProductResponse>> getOrderSuggestions() {
+        return ResponseEntity.ok(productService.getOrderSuggestions());
+    }
+
+    @GetMapping("/{id}/stock-card")
+    public ResponseEntity<List<StockCardEntryDto>> getProductStockCard(@PathVariable Long id) {
+        return ResponseEntity.ok(productService.getProductStockCard(id));
+    }
+
+    @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ProductResponse> createProduct(@Valid @RequestBody ProductCreateRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(productService.createProduct(request));
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ProductResponse> updateProduct(
+            @PathVariable Long id,
+            @Valid @RequestBody ProductUpdateRequest request
+    ) {
+        return ResponseEntity.ok(productService.updateProduct(id, request));
+    }
+
+    @PatchMapping("/{id}/toggle-active")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ProductResponse> toggleActive(@PathVariable Long id) {
+        return ResponseEntity.ok(productService.toggleActive(id));
+    }
+
+    @PostMapping("/import")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ProductImportResult> importProducts(@Valid @RequestBody ProductImportRequest request) {
+        return ResponseEntity.ok(productService.importProducts(request));
+    }
+}
