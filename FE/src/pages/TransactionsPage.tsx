@@ -61,7 +61,7 @@ export const TransactionsPage: React.FC = () => {
 
   const [txDate, setTxDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [shiftId, setShiftId] = useState<string>('');
-  const [staffName, setStaffName] = useState<string>(() => user?.fullName ?? '');
+  const [staffName, setStaffName] = useState<string>('');
   const [note, setNote] = useState('');
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -181,6 +181,7 @@ export const TransactionsPage: React.FC = () => {
 
   const handleReset = () => {
     setLines([]);
+    setStaffName('');
     setNote('');
     setImageUrls([]);
     setError(null);
@@ -231,6 +232,7 @@ export const TransactionsPage: React.FC = () => {
       });
       setSuccessMsg(`Đã lưu phiếu ${created.code} thành công!`);
       setLines([]);
+      setStaffName('');
       setNote('');
       setImageUrls([]);
       await loadData();

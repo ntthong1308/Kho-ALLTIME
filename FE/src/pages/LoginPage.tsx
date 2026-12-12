@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Coffee, Eye, EyeOff, Info, Shield, User } from 'lucide-react';
+import { Eye, EyeOff, Info, Shield, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../api/client';
 
@@ -64,10 +64,12 @@ export const LoginPage: React.FC = () => {
       <div className="w-full max-w-[440px]">
         {/* Brand Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#4E342E] text-white shadow-sm mb-3">
-            <Coffee className="w-6 h-6" />
-          </div>
-          <h1 className="text-xl font-bold tracking-wide text-[#2D1E1B]">KHO QUÁN CÀ PHÊ</h1>
+          <img
+            src="/logo-alltime.jpg"
+            alt="KHO ALL TIME"
+            className="w-16 h-16 rounded-2xl object-cover shadow-sm mx-auto mb-3 border border-[#EAE2DC]"
+          />
+          <h1 className="text-xl font-bold tracking-wide text-[#2D1E1B]">KHO ALL TIME</h1>
           <p className="text-xs text-[#8D6E63] mt-1">
             Hệ thống Quản lý Xuất Nhập Tồn &amp; Sổ Mượn Trả Chi Nhánh
           </p>

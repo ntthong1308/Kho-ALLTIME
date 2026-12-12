@@ -27,6 +27,17 @@ public class ProductController {
         return ResponseEntity.ok(productService.listProducts(search, status, activeOnly));
     }
 
+    @GetMapping("/bar-stock-monthly")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<BarStockMonthlyResponse>> getBarStockMonthly(
+            @RequestParam(required = false) String month
+    ) {
+        java.time.YearMonth target = (month != null && !month.isBlank())
+                ? java.time.YearMonth.parse(month.trim())
+                : java.time.YearMonth.now();
+        return ResponseEntity.ok(productService.getBarStockMonthly(target));
+    }
+
     @GetMapping("/order-suggestions")
     public ResponseEntity<List<ProductResponse>> getOrderSuggestions() {
         return ResponseEntity.ok(productService.getOrderSuggestions());

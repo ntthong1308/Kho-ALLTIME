@@ -211,8 +211,25 @@ export interface ReconciliationRow {
   evaluation: VarianceEvaluation;
 }
 
+export interface BarStockMonthlyItem {
+  id: number;
+  code: string;
+  name: string;
+  unit: string;
+  baseUnit: string | null;
+  conversionRate: number;
+  currentStock: number;
+  barStock: number;
+  monthlyInFromMain: number;
+  prevMonthInFromMain: number;
+  cumulativeUpToMonthEnd: number;
+  monthlyWaste: number;
+}
+
 export interface ReconciliationResponse {
   salesDate: string;
+  fromDate: string;
+  toDate: string;
   shiftId: number | null;
   shiftName: string | null;
   soldSummary: SalesItemOutput[];
