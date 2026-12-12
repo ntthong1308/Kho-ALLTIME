@@ -256,7 +256,7 @@ export const VariancePage: React.FC = () => {
                 <th className="px-4 py-3 font-semibold">Tên nguyên liệu</th>
                 <th className="px-4 py-3 font-semibold">ĐVT đối chiếu</th>
                 <th className="px-4 py-3 font-semibold text-right">Tiêu thụ theo công thức</th>
-                <th className="px-4 py-3 font-semibold text-right">Xuất kho thực tế</th>
+                <th className="px-4 py-3 font-semibold text-right">Kho pha chế thực tế</th>
                 <th className="px-4 py-3 font-semibold text-right">Xuất hủy khai báo</th>
                 <th className="px-4 py-3 font-semibold text-right">Chênh lệch hao hụt</th>
                 <th className="px-4 py-3 font-semibold text-center">Đánh giá</th>
