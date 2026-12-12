@@ -103,11 +103,13 @@ export const Layout: React.FC = () => {
       <aside className="w-[240px] shrink-0 bg-white border-r border-[#EAE2DC] flex flex-col justify-between sticky top-0 h-screen">
         <div>
           <div className="px-5 py-5 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#4E342E] flex items-center justify-center shadow-sm">
-              <Coffee className="w-5 h-5 text-white" />
-            </div>
+            <img
+              src="/logo-alltime.jpg"
+              alt="KHO ALL TIME"
+              className="w-10 h-10 rounded-xl object-cover shadow-sm border border-[#EAE2DC] shrink-0"
+            />
             <div>
-              <div className="font-bold tracking-tight text-sm text-[#2D1E1B]">KHO QUÁN CÀ PHÊ</div>
+              <div className="font-bold tracking-tight text-sm text-[#2D1E1B]">KHO ALL TIME</div>
               <div className="text-[11px] text-[#8D6E63]">Quản lý Xuất Nhập Tồn</div>
             </div>
           </div>

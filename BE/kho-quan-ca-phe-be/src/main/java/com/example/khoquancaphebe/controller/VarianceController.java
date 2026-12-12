@@ -35,18 +35,26 @@ public class VarianceController {
     @DeleteMapping("/sales/items/{menuItemId}")
     public ResponseEntity<Void> deleteSalesItem(
             @PathVariable Long menuItemId,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate salesDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate salesDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(required = false) Long shiftId
     ) {
-        varianceService.deleteSalesItem(salesDate, shiftId, menuItemId);
+        LocalDate start = fromDate != null ? fromDate : (salesDate != null ? salesDate : LocalDate.now());
+        LocalDate end = toDate != null ? toDate : start;
+        varianceService.deleteSalesItem(start, end, shiftId, menuItemId);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/reconciliation")
     public ResponseEntity<ReconciliationResponse> getReconciliation(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate salesDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate salesDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(required = false) Long shiftId
     ) {
-        return ResponseEntity.ok(varianceService.getReconciliation(salesDate, shiftId));
+        LocalDate start = fromDate != null ? fromDate : (salesDate != null ? salesDate : LocalDate.now());
+        LocalDate end = toDate != null ? toDate : start;
+        return ResponseEntity.ok(varianceService.getReconciliation(start, end, shiftId));
     }
 }

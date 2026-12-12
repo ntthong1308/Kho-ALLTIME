@@ -107,8 +107,8 @@ public class VarianceService {
     }
 
     @Transactional
-    public void deleteSalesItem(LocalDate salesDate, Long shiftId, Long menuItemId) {
-        List<DailySalesLog> logs = salesLogRepository.findByDateAndOptionalShift(salesDate, shiftId);
+    public void deleteSalesItem(LocalDate fromDate, LocalDate toDate, Long shiftId, Long menuItemId) {
+        List<DailySalesLog> logs = salesLogRepository.findByDateRangeAndOptionalShift(fromDate, toDate, shiftId);
         for (DailySalesLog log : logs) {
             boolean removed = log.getItems().removeIf(i -> i.getMenuItem().getId().equals(menuItemId));
             if (removed) {
@@ -118,7 +118,7 @@ public class VarianceService {
     }
 
     @Transactional(readOnly = true)
-    public ReconciliationResponse getReconciliation(LocalDate salesDate, Long shiftId) {
+    public ReconciliationResponse getReconciliation(LocalDate fromDate, LocalDate toDate, Long shiftId) {
         String shiftName = null;
         if (shiftId != null) {
             shiftName = shiftRepository.findById(shiftId)
@@ -126,7 +126,7 @@ public class VarianceService {
                     .orElse(null);
         }
 
-        List<DailySalesLog> salesLogs = salesLogRepository.findByDateAndOptionalShift(salesDate, shiftId);
+        List<DailySalesLog> salesLogs = salesLogRepository.findByDateRangeAndOptionalShift(fromDate, toDate, shiftId);
         Map<Long, SalesAccumulator> soldMap = new LinkedHashMap<>();
         Map<Long, ProductAccumulator> productMap = new LinkedHashMap<>();
 
@@ -146,17 +146,20 @@ public class VarianceService {
             }
         }
 
-        // Pull actual stock from Kho pha chế (products.bar_stock) instead of Kho tổng
-        for (Product p : productRepository.findByIsActiveTrueOrderByCodeAsc()) {
-            BigDecimal barStock = p.getBarStock() != null ? p.getBarStock() : BigDecimal.ZERO;
-            if (barStock.compareTo(BigDecimal.ZERO) > 0 || productMap.containsKey(p.getId())) {
+        // Actual transfer to Kho pha chế (STOCK_OUT) within the selected date/month range
+        List<StockTransaction> stockOuts = transactionRepository.searchTransactions(
+                fromDate, toDate, TransactionType.STOCK_OUT, shiftId, null, null, TransactionStatus.POSTED
+        );
+        for (StockTransaction tx : stockOuts) {
+            for (StockTransactionItem item : tx.getItems()) {
+                Product p = item.getProduct();
                 ProductAccumulator pa = productMap.computeIfAbsent(p.getId(), id -> new ProductAccumulator(p));
-                pa.actualOutWarehouse = barStock;
+                pa.actualOutWarehouse = pa.actualOutWarehouse.add(item.getQuantity());
             }
         }
 
         List<StockTransaction> wasteOuts = transactionRepository.searchTransactions(
-                salesDate, salesDate, TransactionType.WASTE_OUT, shiftId, null, null, TransactionStatus.POSTED
+                fromDate, toDate, TransactionType.WASTE_OUT, shiftId, null, null, TransactionStatus.POSTED
         );
         for (StockTransaction tx : wasteOuts) {
             for (StockTransactionItem item : tx.getItems()) {
@@ -218,7 +221,7 @@ public class VarianceService {
                 .sorted(Comparator.comparing(ReconciliationRow::productCode))
                 .toList();
 
-        return new ReconciliationResponse(salesDate, shiftId, shiftName, soldSummary, rows);
+        return new ReconciliationResponse(fromDate, fromDate, toDate, shiftId, shiftName, soldSummary, rows);
     }
 
     private static class SalesAccumulator {

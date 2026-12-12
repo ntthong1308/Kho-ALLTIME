@@ -46,6 +46,8 @@ public class VarianceDtos {
 
     public record ReconciliationResponse(
             LocalDate salesDate,
+            LocalDate fromDate,
+            LocalDate toDate,
             Long shiftId,
             String shiftName,
             List<SalesItemOutput> soldSummary,

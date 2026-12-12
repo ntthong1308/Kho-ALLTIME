@@ -5,12 +5,15 @@ import com.example.khoquancaphebe.dto.product.*;
 import com.example.khoquancaphebe.entity.*;
 import com.example.khoquancaphebe.repository.ProductRepository;
 import com.example.khoquancaphebe.repository.StockTransactionItemRepository;
+import com.example.khoquancaphebe.repository.StockTransactionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.*;
 
 @Service
@@ -19,6 +22,7 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final StockTransactionItemRepository transactionItemRepository;
+    private final StockTransactionRepository transactionRepository;
     private final AuditLogService auditLogService;
     private final AuthService authService;
 
@@ -314,6 +318,66 @@ public class ProductService {
         Map<Long, StockTransactionItemRepository.ProductStockAggregate> map = new HashMap<>();
         for (StockTransactionItemRepository.ProductStockAggregate agg : transactionItemRepository.summarizePostedStockMovements()) {
             map.put(agg.getProductId(), agg);
+        }
+        return map;
+    }
+
+    @Transactional(readOnly = true)
+    public List<BarStockMonthlyResponse> getBarStockMonthly(YearMonth month) {
+        YearMonth targetMonth = month != null ? month : YearMonth.now();
+        LocalDate monthStart = targetMonth.atDay(1);
+        LocalDate monthEnd = targetMonth.atEndOfMonth();
+
+        YearMonth prevMonth = targetMonth.minusMonths(1);
+        LocalDate prevStart = prevMonth.atDay(1);
+        LocalDate prevEnd = prevMonth.atEndOfMonth();
+
+        Map<Long, BigDecimal> monthlyOutMap = sumByProduct(
+                transactionRepository.searchTransactions(
+                        monthStart, monthEnd, TransactionType.STOCK_OUT, null, null, null, TransactionStatus.POSTED
+                )
+        );
+        Map<Long, BigDecimal> prevMonthOutMap = sumByProduct(
+                transactionRepository.searchTransactions(
+                        prevStart, prevEnd, TransactionType.STOCK_OUT, null, null, null, TransactionStatus.POSTED
+                )
+        );
+        Map<Long, BigDecimal> cumulativeOutMap = sumByProduct(
+                transactionRepository.searchTransactions(
+                        null, monthEnd, TransactionType.STOCK_OUT, null, null, null, TransactionStatus.POSTED
+                )
+        );
+        Map<Long, BigDecimal> monthlyWasteMap = sumByProduct(
+                transactionRepository.searchTransactions(
+                        monthStart, monthEnd, TransactionType.WASTE_OUT, null, null, null, TransactionStatus.POSTED
+                )
+        );
+
+        return productRepository.findByIsActiveTrueOrderByCodeAsc().stream()
+                .map(p -> new BarStockMonthlyResponse(
+                        p.getId(),
+                        p.getCode(),
+                        p.getName(),
+                        p.getUnit(),
+                        p.getBaseUnit(),
+                        p.getConversionRate(),
+                        p.getCurrentStock() != null ? p.getCurrentStock() : BigDecimal.ZERO,
+                        p.getBarStock() != null ? p.getBarStock() : BigDecimal.ZERO,
+                        monthlyOutMap.getOrDefault(p.getId(), BigDecimal.ZERO),
+                        prevMonthOutMap.getOrDefault(p.getId(), BigDecimal.ZERO),
+                        cumulativeOutMap.getOrDefault(p.getId(), BigDecimal.ZERO),
+                        monthlyWasteMap.getOrDefault(p.getId(), BigDecimal.ZERO)
+                ))
+                .toList();
+    }
+
+    private Map<Long, BigDecimal> sumByProduct(List<StockTransaction> txs) {
+        Map<Long, BigDecimal> map = new HashMap<>();
+        for (StockTransaction tx : txs) {
+            for (StockTransactionItem item : tx.getItems()) {
+                Long pid = item.getProduct().getId();
+                map.merge(pid, item.getQuantity(), BigDecimal::add);
+            }
         }
         return map;
     }

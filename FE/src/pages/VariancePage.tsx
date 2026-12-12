@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BarChart2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
 import type {
@@ -18,7 +18,23 @@ const EVAL_BADGE: Record<VarianceEvaluation, { label: string; className: string 
   MISSING_STOCK_OUT: { label: 'Thiếu phiếu xuất', className: 'bg-[#FFF3E0] text-[#E65100]' },
 };
 
+function getMonthRange(ym: string): { fromDate: string; toDate: string } {
+  const [yStr, mStr] = ym.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!y || !m) {
+    const today = new Date().toISOString().slice(0, 10);
+    return { fromDate: today, toDate: today };
+  }
+  const lastDay = new Date(y, m, 0).getDate();
+  const mm = String(m).padStart(2, '0');
+  const dd = String(lastDay).padStart(2, '0');
+  return { fromDate: `${y}-${mm}-01`, toDate: `${y}-${mm}-${dd}` };
+}
+
 export const VariancePage: React.FC = () => {
+  const [periodMode, setPeriodMode] = useState<'MONTH' | 'DAY'>('MONTH');
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [salesDate, setSalesDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [shiftId, setShiftId] = useState<string>('');
   const [unitMode, setUnitMode] = useState<'BASE' | 'WAREHOUSE'>('BASE');
@@ -31,6 +47,7 @@ export const VariancePage: React.FC = () => {
 
   // Sales Input / Edit Modal
   const [showSalesModal, setShowSalesModal] = useState(false);
+  const [modalDate, setModalDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [modalShiftId, setModalShiftId] = useState<string>('');
   const [soldQtyMap, setSoldQtyMap] = useState<Record<number, number>>({});
   const [savingSales, setSavingSales] = useState(false);
@@ -38,6 +55,13 @@ export const VariancePage: React.FC = () => {
   // Delete Sold Item Confirm Modal
   const [deletingSoldItem, setDeletingSoldItem] = useState<SalesItemOutput | null>(null);
   const [deletingSold, setDeletingSold] = useState(false);
+
+  const dateRange = useMemo(() => {
+    if (periodMode === 'MONTH') {
+      return getMonthRange(selectedMonth);
+    }
+    return { fromDate: salesDate, toDate: salesDate };
+  }, [periodMode, selectedMonth, salesDate]);
 
   const loadLookups = useCallback(async () => {
     try {
@@ -56,7 +80,10 @@ export const VariancePage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ salesDate });
+      const params = new URLSearchParams({
+        fromDate: dateRange.fromDate,
+        toDate: dateRange.toDate,
+      });
       if (shiftId) params.set('shiftId', shiftId);
       const res = await apiRequest<ReconciliationResponse>(
         `/variance/reconciliation?${params.toString()}`
@@ -67,7 +94,7 @@ export const VariancePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [salesDate, shiftId]);
+  }, [dateRange, shiftId]);
 
   useEffect(() => {
     loadLookups();
@@ -94,9 +121,17 @@ export const VariancePage: React.FC = () => {
   };
 
   const openSalesModal = async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const defaultDate =
+      periodMode === 'DAY'
+        ? salesDate
+        : today.startsWith(selectedMonth)
+        ? today
+        : dateRange.fromDate;
     const targetShift = shiftId || (shifts[0] ? String(shifts[0].id) : '');
+    setModalDate(defaultDate);
     setModalShiftId(targetShift);
-    await loadModalSales(salesDate, targetShift);
+    await loadModalSales(defaultDate, targetShift);
     setShowSalesModal(true);
   };
 
@@ -108,7 +143,7 @@ export const VariancePage: React.FC = () => {
       await apiRequest<SalesLogResponse>('/variance/sales', {
         method: 'PUT',
         body: JSON.stringify({
-          salesDate,
+          salesDate: modalDate,
           shiftId: modalShiftId ? Number(modalShiftId) : null,
           items: Object.entries(soldQtyMap).map(([id, qty]) => ({
             menuItemId: Number(id),
@@ -130,7 +165,10 @@ export const VariancePage: React.FC = () => {
     setDeletingSold(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ salesDate });
+      const params = new URLSearchParams({
+        fromDate: dateRange.fromDate,
+        toDate: dateRange.toDate,
+      });
       if (shiftId) params.set('shiftId', shiftId);
       await apiRequest(
         `/variance/sales/items/${deletingSoldItem.menuItemId}?${params.toString()}`,
@@ -145,17 +183,53 @@ export const VariancePage: React.FC = () => {
     }
   };
 
+  const periodLabel =
+    periodMode === 'MONTH'
+      ? `Tháng ${Number(selectedMonth.split('-')[1])}/${selectedMonth.split('-')[0]}`
+      : `Ngày ${salesDate}`;
+
   return (
     <div className="space-y-4">
       {/* Top Filter & Mode Bar */}
       <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <input
-            type="date"
-            value={salesDate}
-            onChange={(e) => setSalesDate(e.target.value)}
-            className="px-3.5 py-2 rounded-full border border-[#DDD3CC] text-xs font-medium text-[#2D1E1B]"
-          />
+          {/* Period Toggle: Theo Tháng / Theo Ngày */}
+          <div className="inline-flex items-center bg-[#FAF6F2] p-1 rounded-full border border-[#E6DDD8]">
+            <button
+              type="button"
+              onClick={() => setPeriodMode('MONTH')}
+              className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
+                periodMode === 'MONTH' ? 'bg-[#4E342E] text-white' : 'text-[#5D4037]'
+              }`}
+            >
+              Theo Tháng
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('DAY')}
+              className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
+                periodMode === 'DAY' ? 'bg-[#4E342E] text-white' : 'text-[#5D4037]'
+              }`}
+            >
+              Theo Ngày
+            </button>
+          </div>
+
+          {periodMode === 'MONTH' ? (
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="px-3.5 py-2 rounded-full border border-[#DDD3CC] text-xs font-semibold text-[#2D1E1B]"
+            />
+          ) : (
+            <input
+              type="date"
+              value={salesDate}
+              onChange={(e) => setSalesDate(e.target.value)}
+              className="px-3.5 py-2 rounded-full border border-[#DDD3CC] text-xs font-medium text-[#2D1E1B]"
+            />
+          )}
 
           <select
             value={shiftId}
@@ -205,7 +279,7 @@ export const VariancePage: React.FC = () => {
       {/* Sold Summary Strip with Edit & Delete */}
       <div className="bg-[#F3ECE6] border border-[#E6DDD8] rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs text-[#4E342E]">
         <BarChart2 className="w-4 h-4 shrink-0" />
-        <strong>Sản lượng đã bán:</strong>
+        <strong>Sản lượng đã bán ({periodLabel}):</strong>
         {data && data.soldSummary.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
             {data.soldSummary.map((s) => (
@@ -236,7 +310,7 @@ export const VariancePage: React.FC = () => {
             ))}
           </div>
         ) : (
-          <span>Chưa có sản lượng bán cho ngày/ca này.</span>
+          <span>Chưa có sản lượng bán cho {periodLabel.toLowerCase()}.</span>
         )}
       </div>
 
@@ -272,7 +346,7 @@ export const VariancePage: React.FC = () => {
               ) : !data || data.rows.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-[#8D6E63]">
-                    Chưa có dữ liệu tiêu thụ hoặc xuất kho cho ngày/ca đã chọn.
+                    Chưa có dữ liệu tiêu thụ hoặc xuất kho cho {periodLabel.toLowerCase()}.
                   </td>
                 </tr>
               ) : (
@@ -347,7 +421,9 @@ export const VariancePage: React.FC = () => {
             <div className="px-6 py-4 border-b border-[#EAE2DC] flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-[#2D1E1B]">Nhập / Sửa số lượng món bán</h2>
-                <p className="text-xs text-[#8D6E63]">Ngày {salesDate} (nhập lại sẽ cập nhật phiếu cũ)</p>
+                <p className="text-xs text-[#8D6E63]">
+                  Chọn ngày &amp; ca bán (nhập lại cùng ngày/ca sẽ cập nhật phiếu cũ)
+                </p>
               </div>
               <button
                 onClick={() => setShowSalesModal(false)}
@@ -358,23 +434,37 @@ export const VariancePage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveSales} className="p-6 overflow-y-auto flex-1 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#4E342E] mb-1">Ca bán hàng</label>
-                <select
-                  value={modalShiftId}
-                  onChange={async (e) => {
-                    setModalShiftId(e.target.value);
-                    await loadModalSales(salesDate, e.target.value);
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDD3CC] text-sm bg-white"
-                >
-                  <option value="">-- Cả ngày (không tách ca) --</option>
-                  {shifts.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#4E342E] mb-1">Ngày bán</label>
+                  <input
+                    type="date"
+                    value={modalDate}
+                    onChange={async (e) => {
+                      setModalDate(e.target.value);
+                      await loadModalSales(e.target.value, modalShiftId);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD3CC] text-sm bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#4E342E] mb-1">Ca bán hàng</label>
+                  <select
+                    value={modalShiftId}
+                    onChange={async (e) => {
+                      setModalShiftId(e.target.value);
+                      await loadModalSales(modalDate, e.target.value);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD3CC] text-sm bg-white"
+                  >
+                    <option value="">-- Cả ngày (không tách ca) --</option>
+                    {shifts.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="border border-[#EAE2DC] rounded-xl divide-y divide-[#F2ECE8]">
@@ -451,7 +541,7 @@ export const VariancePage: React.FC = () => {
           <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-xl w-full max-w-md p-6 space-y-4">
             <h2 className="text-base font-bold text-[#2D1E1B]">Xóa món khỏi sản lượng đã bán</h2>
             <p className="text-sm text-[#5D4037]">
-              Bạn có chắc chắn muốn xóa <strong>{deletingSoldItem.menuItemName}</strong> ({deletingSoldItem.soldQty} ly) khỏi dữ liệu ngày {salesDate}
+              Bạn có chắc chắn muốn xóa <strong>{deletingSoldItem.menuItemName}</strong> ({deletingSoldItem.soldQty} ly) khỏi dữ liệu {periodLabel.toLowerCase()}
               {shiftId ? '' : ' (tất cả ca)'} không?
             </p>
             <div className="flex justify-end gap-2 pt-2">
