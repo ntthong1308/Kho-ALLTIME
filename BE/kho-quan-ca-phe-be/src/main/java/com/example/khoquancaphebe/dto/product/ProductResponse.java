@@ -14,6 +14,7 @@ public record ProductResponse(
         String varianceUnit,
         BigDecimal minStock,
         BigDecimal currentStock,
+        BigDecimal barStock,
         Boolean isActive,
         BigDecimal totalIn,
         BigDecimal totalOut,

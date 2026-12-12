@@ -33,6 +33,7 @@ export interface Product {
   varianceUnit: string | null;
   minStock: number;
   currentStock: number;
+  barStock: number;
   isActive: boolean;
   totalIn: number;
   totalOut: number;

@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { InventoryPage } from './pages/InventoryPage';
+import { BarStockPage } from './pages/BarStockPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { LoansPage } from './pages/LoansPage';
@@ -11,6 +12,14 @@ import { RecipesPage } from './pages/RecipesPage';
 import { VariancePage } from './pages/VariancePage';
 import { ReportsPage } from './pages/ReportsPage';
 import { AdminPage } from './pages/AdminPage';
+
+const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  if (user?.role !== 'ADMIN') {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
+};
 
 const AppRoutes: React.FC = () => {
   const { user, isLoading } = useAuth();
@@ -37,13 +46,14 @@ const AppRoutes: React.FC = () => {
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route element={<Layout />}>
         <Route path="/" element={<InventoryPage />} />
+        <Route path="/bar-stock" element={<AdminRoute><BarStockPage /></AdminRoute>} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/loans" element={<LoansPage />} />
-        <Route path="/recipes" element={<RecipesPage />} />
-        <Route path="/variance" element={<VariancePage />} />
-        <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/products" element={<CatalogPage />} />
-        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/recipes" element={<AdminRoute><RecipesPage /></AdminRoute>} />
+        <Route path="/variance" element={<AdminRoute><VariancePage /></AdminRoute>} />
+        <Route path="/reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />
+        <Route path="/products" element={<AdminRoute><CatalogPage /></AdminRoute>} />
+        <Route path="/admin" element={<AdminRoute><AdminPage /></AdminRoute>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -140,6 +140,30 @@ public class ProductService {
     }
 
     @Transactional
+    public ProductResponse updateBarStock(Long id, BigDecimal newBarStock) {
+        if (newBarStock == null || newBarStock.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Tồn kho pha chế không được âm.");
+        }
+        Product product = findById(id);
+        BigDecimal oldBarStock = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
+        product.setBarStock(newBarStock);
+        Product saved = productRepository.save(product);
+
+        auditLogService.log(
+                AuditEntityType.PRODUCT,
+                String.valueOf(saved.getId()),
+                AuditAction.UPDATE,
+                authService.getCurrentUserEntity(),
+                Map.of("barStock", oldBarStock),
+                Map.of("barStock", saved.getBarStock()),
+                "Điều chỉnh tồn kho pha chế cho " + saved.getCode()
+        );
+
+        Map<Long, StockTransactionItemRepository.ProductStockAggregate> movementMap = buildMovementMap();
+        return toResponse(saved, movementMap.get(saved.getId()));
+    }
+
+    @Transactional
     public ProductResponse toggleActive(Long id) {
         Product product = findById(id);
         Map<String, Object> oldSnapshot = snapshotOf(product);
@@ -328,6 +352,7 @@ public class ProductService {
                 p.getVarianceUnit(),
                 min,
                 current,
+                p.getBarStock() != null ? p.getBarStock() : BigDecimal.ZERO,
                 p.getIsActive(),
                 totalIn,
                 totalOut,

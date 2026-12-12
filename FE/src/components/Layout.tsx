@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   Boxes,
   Coffee,
+  CupSoda,
   FileSpreadsheet,
   FileText,
   LogOut,
@@ -19,14 +20,22 @@ interface NavItem {
   label: string;
   title: string;
   icon: React.ComponentType<{ className?: string }>;
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
   {
     to: '/',
-    label: 'Tồn kho',
-    title: 'Tồn kho & Đặt hàng',
+    label: 'Kho tổng',
+    title: 'Kho tổng & Đặt hàng',
     icon: Boxes,
+  },
+  {
+    to: '/bar-stock',
+    label: 'Kho pha chế',
+    title: 'Kho pha chế (Nhận hàng xuất từ Kho tổng)',
+    icon: CupSoda,
+    adminOnly: true,
   },
   {
     to: '/transactions',
@@ -45,36 +54,43 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Báo cáo & Thẻ kho',
     title: 'Báo cáo Xuất Nhập & Thẻ kho',
     icon: FileSpreadsheet,
+    adminOnly: true,
   },
   {
     to: '/products',
     label: 'Danh mục hàng',
     title: 'Danh mục nguyên liệu',
     icon: Package,
+    adminOnly: true,
   },
   {
     to: '/recipes',
     label: 'Món & Công thức',
     title: 'Quản lý Món & Công thức định mức',
     icon: Coffee,
+    adminOnly: true,
   },
   {
     to: '/variance',
     label: 'Đối chiếu Hao hụt',
     title: 'Đối chiếu Hao hụt (Công thức vs. Xuất kho)',
     icon: Scale,
+    adminOnly: true,
   },
   {
     to: '/admin',
     label: 'Nhân viên & Quyền',
     title: 'Nhân viên, Ca làm việc & Phân quyền',
     icon: Users,
+    adminOnly: true,
   },
 ];
 
 export const Layout: React.FC = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const isAdmin = user?.role === 'ADMIN';
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
   const currentNav =
     NAV_ITEMS.find((item) =>
@@ -97,7 +113,7 @@ export const Layout: React.FC = () => {
           </div>
 
           <nav className="px-3 pt-2 space-y-1">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink

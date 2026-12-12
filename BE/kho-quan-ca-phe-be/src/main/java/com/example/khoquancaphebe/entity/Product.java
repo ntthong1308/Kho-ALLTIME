@@ -52,6 +52,10 @@ public class Product {
     @Builder.Default
     private BigDecimal currentStock = BigDecimal.ZERO;
 
+    @Column(name = "bar_stock", nullable = false, precision = 12, scale = 3)
+    @Builder.Default
+    private BigDecimal barStock = BigDecimal.ZERO;
+
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;

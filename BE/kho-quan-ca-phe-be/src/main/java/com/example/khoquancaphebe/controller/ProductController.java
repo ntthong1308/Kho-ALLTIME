@@ -58,6 +58,15 @@ public class ProductController {
         return ResponseEntity.ok(productService.toggleActive(id));
     }
 
+    @PatchMapping("/{id}/bar-stock")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ProductResponse> updateBarStock(
+            @PathVariable Long id,
+            @RequestBody java.util.Map<String, java.math.BigDecimal> body
+    ) {
+        return ResponseEntity.ok(productService.updateBarStock(id, body.get("barStock")));
+    }
+
     @PostMapping("/import")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ProductImportResult> importProducts(@Valid @RequestBody ProductImportRequest request) {

@@ -152,6 +152,10 @@ public class StockTransactionService {
                     : itemReq.quantity();
 
             product.setCurrentStock(after);
+            if (request.type() == TransactionType.STOCK_OUT) {
+                BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
+                product.setBarStock(currentBar.add(itemReq.quantity()));
+            }
             productRepository.save(product);
 
             txItems.add(StockTransactionItem.builder()
@@ -205,6 +209,10 @@ public class StockTransactionService {
                 );
             }
             product.setCurrentStock(reversedStock);
+            if (tx.getType() == TransactionType.STOCK_OUT) {
+                BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
+                product.setBarStock(currentBar.subtract(item.getQuantity()).max(BigDecimal.ZERO));
+            }
             productRepository.save(product);
         }
 
@@ -243,6 +251,10 @@ public class StockTransactionService {
                     );
                 }
                 product.setCurrentStock(revertedStock);
+                if (tx.getType() == TransactionType.STOCK_OUT) {
+                    BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
+                    product.setBarStock(currentBar.subtract(item.getQuantity()).max(BigDecimal.ZERO));
+                }
                 productRepository.save(product);
             }
         }

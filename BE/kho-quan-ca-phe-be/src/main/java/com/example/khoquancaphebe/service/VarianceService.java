@@ -21,6 +21,7 @@ public class VarianceService {
     private final DailySalesLogRepository salesLogRepository;
     private final MenuItemRepository menuItemRepository;
     private final ShiftRepository shiftRepository;
+    private final ProductRepository productRepository;
     private final StockTransactionRepository transactionRepository;
     private final AuthService authService;
     private final AuditLogService auditLogService;
@@ -145,14 +146,12 @@ public class VarianceService {
             }
         }
 
-        List<StockTransaction> stockOuts = transactionRepository.searchTransactions(
-                salesDate, salesDate, TransactionType.STOCK_OUT, shiftId, null, null, TransactionStatus.POSTED
-        );
-        for (StockTransaction tx : stockOuts) {
-            for (StockTransactionItem item : tx.getItems()) {
-                Product p = item.getProduct();
+        // Pull actual stock from Kho pha chế (products.bar_stock) instead of Kho tổng
+        for (Product p : productRepository.findByIsActiveTrueOrderByCodeAsc()) {
+            BigDecimal barStock = p.getBarStock() != null ? p.getBarStock() : BigDecimal.ZERO;
+            if (barStock.compareTo(BigDecimal.ZERO) > 0 || productMap.containsKey(p.getId())) {
                 ProductAccumulator pa = productMap.computeIfAbsent(p.getId(), id -> new ProductAccumulator(p));
-                pa.actualOutWarehouse = pa.actualOutWarehouse.add(item.getQuantity());
+                pa.actualOutWarehouse = barStock;
             }
         }
 
