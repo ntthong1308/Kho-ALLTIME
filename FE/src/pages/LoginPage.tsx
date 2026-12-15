@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Info, Shield, User } from 'lucide-react';
+import { Eye, EyeOff, Info } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../api/client';
 
@@ -53,14 +53,8 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const fillDemo = (u: string, p: string) => {
-    setLoginUsername(u);
-    setLoginPassword(p);
-    setLoginError(null);
-  };
-
   return (
-    <div className="min-h-screen bg-[#FAF8F6] flex flex-col justify-center items-center p-6">
+    <div className="min-h-screen bg-[#FAF8F6] flex flex-col justify-center items-center p-4 sm:p-6">
       <div className="w-full max-w-[440px]">
         {/* Brand Header */}
         <div className="text-center mb-6">
@@ -77,7 +71,7 @@ export const LoginPage: React.FC = () => {
 
         {mode === 'login' ? (
           /* Hình 1: Đăng nhập */
-          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-sm p-7">
+          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-sm p-5 sm:p-7">
             <h2 className="text-lg font-bold text-[#2D1E1B]">Đăng nhập hệ thống</h2>
             <p className="text-xs text-[#8D6E63] mt-0.5 mb-5">
               Truy cập kho tổng và lập phiếu xuất nhập theo ca làm việc
@@ -149,30 +143,6 @@ export const LoginPage: React.FC = () => {
               </button>
             </form>
 
-            <div className="mt-5 pt-4 border-t border-[#EFE8E4]">
-              <p className="text-[11px] font-medium text-[#8D6E63] mb-2.5">
-                Dùng thử nhanh theo vai trò:
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillDemo('admin', '123456')}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF6F2] border border-[#E6DDD8] text-xs font-medium text-[#4E342E] hover:bg-[#F3ECE6] cursor-pointer"
-                >
-                  <Shield className="w-3.5 h-3.5" />
-                  <span>Chủ quán: admin</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo('thong', '123456')}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF6F2] border border-[#E6DDD8] text-xs font-medium text-[#4E342E] hover:bg-[#F3ECE6] cursor-pointer"
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span>Nhân viên: thong</span>
-                </button>
-              </div>
-            </div>
-
             <div className="mt-5 pt-4 border-t border-[#EFE8E4] text-center text-xs text-[#8D6E63]">
               Chưa có tài khoản?{' '}
               <button
@@ -189,7 +159,7 @@ export const LoginPage: React.FC = () => {
           </div>
         ) : (
           /* Hình 2: Đăng ký */
-          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-sm p-7">
+          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-sm p-5 sm:p-7">
             <h2 className="text-lg font-bold text-[#2D1E1B]">Đăng ký tài khoản mới</h2>
             <p className="text-xs text-[#8D6E63] mt-0.5 mb-5">
               Dành cho nhân viên pha chế hoặc quản lý kho mới nhận ca

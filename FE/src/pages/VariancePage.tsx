@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BarChart2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, BarChart2, CheckCircle2, HelpCircle, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
+import { TableRowsSkeleton } from '../components/Skeleton';
+import { useToast } from '../context/ToastContext';
 import type {
   LookupOption,
   MenuItem,
@@ -33,11 +35,28 @@ function getMonthRange(ym: string): { fromDate: string; toDate: string } {
 }
 
 export const VariancePage: React.FC = () => {
+  const { showSuccess, showError } = useToast();
+  const defaultMonth = new Date().toISOString().slice(0, 7);
+  const defaultDay = new Date().toISOString().slice(0, 10);
+
   const [periodMode, setPeriodMode] = useState<'MONTH' | 'DAY'>('MONTH');
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
-  const [salesDate, setSalesDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedMonth, setSelectedMonth] = useState(defaultMonth);
+  const [salesDate, setSalesDate] = useState(defaultDay);
   const [shiftId, setShiftId] = useState<string>('');
   const [unitMode, setUnitMode] = useState<'BASE' | 'WAREHOUSE'>('BASE');
+  const [evalFilter, setEvalFilter] = useState<'ALL' | 'OK' | 'OVER_VARIANCE' | 'MISSING_STOCK_OUT'>('ALL');
+
+  const [appliedCriteria, setAppliedCriteria] = useState<{
+    periodMode: 'MONTH' | 'DAY';
+    selectedMonth: string;
+    salesDate: string;
+    shiftId: string;
+  }>({
+    periodMode: 'MONTH',
+    selectedMonth: defaultMonth,
+    salesDate: defaultDay,
+    shiftId: '',
+  });
 
   const [shifts, setShifts] = useState<LookupOption[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
@@ -57,11 +76,21 @@ export const VariancePage: React.FC = () => {
   const [deletingSold, setDeletingSold] = useState(false);
 
   const dateRange = useMemo(() => {
-    if (periodMode === 'MONTH') {
-      return getMonthRange(selectedMonth);
+    if (appliedCriteria.periodMode === 'MONTH') {
+      return getMonthRange(appliedCriteria.selectedMonth);
     }
-    return { fromDate: salesDate, toDate: salesDate };
-  }, [periodMode, selectedMonth, salesDate]);
+    return { fromDate: appliedCriteria.salesDate, toDate: appliedCriteria.salesDate };
+  }, [appliedCriteria]);
+
+  const handleSearchVariance = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAppliedCriteria({
+      periodMode,
+      selectedMonth,
+      salesDate,
+      shiftId,
+    });
+  };
 
   const loadLookups = useCallback(async () => {
     try {
@@ -84,7 +113,7 @@ export const VariancePage: React.FC = () => {
         fromDate: dateRange.fromDate,
         toDate: dateRange.toDate,
       });
-      if (shiftId) params.set('shiftId', shiftId);
+      if (appliedCriteria.shiftId) params.set('shiftId', appliedCriteria.shiftId);
       const res = await apiRequest<ReconciliationResponse>(
         `/variance/reconciliation?${params.toString()}`
       );
@@ -94,7 +123,7 @@ export const VariancePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [dateRange, shiftId]);
+  }, [dateRange, appliedCriteria.shiftId]);
 
   useEffect(() => {
     loadLookups();
@@ -152,9 +181,12 @@ export const VariancePage: React.FC = () => {
         }),
       });
       setShowSalesModal(false);
+      showSuccess(`Đã lưu sản lượng bán ngày ${modalDate}`);
       await loadReconciliation();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Không thể lưu sản lượng bán.');
+      const msg = err instanceof ApiError ? err.message : 'Không thể lưu sản lượng bán.';
+      setError(msg);
+      showError(msg);
     } finally {
       setSavingSales(false);
     }
@@ -175,23 +207,52 @@ export const VariancePage: React.FC = () => {
         { method: 'DELETE' }
       );
       setDeletingSoldItem(null);
+      showSuccess(`Đã xóa món ${deletingSoldItem.menuItemName} khỏi sản lượng bán`);
       await loadReconciliation();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Không thể xóa món đã bán.');
+      const msg = err instanceof ApiError ? err.message : 'Không thể xóa món đã bán.';
+      setError(msg);
+      showError(msg);
     } finally {
       setDeletingSold(false);
     }
   };
 
+  const varianceKpi = useMemo(() => {
+    const rows = data?.rows ?? [];
+    const okCount = rows.filter(
+      (r) => r.evaluation === 'MATCHED' || r.evaluation === 'WITHIN_ALLOWANCE'
+    ).length;
+    const overCount = rows.filter((r) => r.evaluation === 'OVER_VARIANCE').length;
+    const missingCount = rows.filter((r) => r.evaluation === 'MISSING_STOCK_OUT').length;
+    return { okCount, overCount, missingCount };
+  }, [data]);
+
+  const filteredRows = useMemo(() => {
+    const rows = data?.rows ?? [];
+    if (evalFilter === 'OK') {
+      return rows.filter(
+        (r) => r.evaluation === 'MATCHED' || r.evaluation === 'WITHIN_ALLOWANCE'
+      );
+    }
+    if (evalFilter === 'OVER_VARIANCE' || evalFilter === 'MISSING_STOCK_OUT') {
+      return rows.filter((r) => r.evaluation === evalFilter);
+    }
+    return rows;
+  }, [data, evalFilter]);
+
   const periodLabel =
-    periodMode === 'MONTH'
-      ? `Tháng ${Number(selectedMonth.split('-')[1])}/${selectedMonth.split('-')[0]}`
-      : `Ngày ${salesDate}`;
+    appliedCriteria.periodMode === 'MONTH'
+      ? `Tháng ${Number(appliedCriteria.selectedMonth.split('-')[1])}/${appliedCriteria.selectedMonth.split('-')[0]}`
+      : `Ngày ${appliedCriteria.salesDate}`;
 
   return (
     <div className="space-y-4">
       {/* Top Filter & Mode Bar */}
-      <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <form
+        onSubmit={handleSearchVariance}
+        className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-wrap items-center justify-between gap-3"
+      >
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Period Toggle: Theo Tháng / Theo Ngày */}
           <div className="inline-flex items-center bg-[#FAF6F2] p-1 rounded-full border border-[#E6DDD8]">
@@ -244,6 +305,14 @@ export const VariancePage: React.FC = () => {
             ))}
           </select>
 
+          <button
+            type="submit"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#4E342E] hover:bg-[#3E2723] text-white text-xs font-semibold shadow-sm whitespace-nowrap cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>Tìm kiếm</span>
+          </button>
+
           <div className="inline-flex items-center bg-[#FAF6F2] p-1 rounded-full border border-[#E6DDD8]">
             <button
               type="button"
@@ -274,7 +343,7 @@ export const VariancePage: React.FC = () => {
           <Plus className="w-3.5 h-3.5" />
           <span>Nhập số lượng món bán</span>
         </button>
-      </div>
+      </form>
 
       {/* Sold Summary Strip with Edit & Delete */}
       <div className="bg-[#F3ECE6] border border-[#E6DDD8] rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs text-[#4E342E]">
@@ -314,6 +383,74 @@ export const VariancePage: React.FC = () => {
         )}
       </div>
 
+      {/* 3 Interactive KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => setEvalFilter((f) => (f === 'OK' ? 'ALL' : 'OK'))}
+          className={`text-left rounded-2xl border p-4 transition-all cursor-pointer ${
+            evalFilter === 'OK'
+              ? 'bg-[#EAF6EE] border-[#1E7E45] ring-2 ring-[#1E7E45]/20'
+              : 'bg-white border-[#EAE2DC] hover:border-[#1E7E45]/50'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#1E7E45]">
+            <span>Khớp / Trong định mức</span>
+            <CheckCircle2 className="w-4 h-4" />
+          </div>
+          <div className="text-2xl font-bold text-[#2D1E1B] mt-2">{varianceKpi.okCount} mã</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setEvalFilter((f) => (f === 'OVER_VARIANCE' ? 'ALL' : 'OVER_VARIANCE'))}
+          className={`text-left rounded-2xl border p-4 transition-all cursor-pointer ${
+            evalFilter === 'OVER_VARIANCE'
+              ? 'bg-[#FDECEC] border-[#C62828] ring-2 ring-[#C62828]/20'
+              : 'bg-white border-[#EAE2DC] hover:border-[#C62828]/50'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#C62828]">
+            <span>Hao hụt cao (cần kiểm tra)</span>
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+          <div className="text-2xl font-bold text-[#2D1E1B] mt-2">{varianceKpi.overCount} mã</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setEvalFilter((f) => (f === 'MISSING_STOCK_OUT' ? 'ALL' : 'MISSING_STOCK_OUT'))
+          }
+          className={`text-left rounded-2xl border p-4 transition-all cursor-pointer ${
+            evalFilter === 'MISSING_STOCK_OUT'
+              ? 'bg-[#FFF3E0] border-[#E65100] ring-2 ring-[#E65100]/20'
+              : 'bg-white border-[#EAE2DC] hover:border-[#E65100]/50'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#E65100]">
+            <span>Thiếu phiếu xuất kho</span>
+            <HelpCircle className="w-4 h-4" />
+          </div>
+          <div className="text-2xl font-bold text-[#2D1E1B] mt-2">{varianceKpi.missingCount} mã</div>
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#8D6E63]">
+        <span>
+          Công thức: <strong>Chênh lệch = Kho pha chế thực tế − Tiêu thụ theo công thức − Xuất hủy khai báo</strong> (Bấm vào thẻ trên để lọc nhanh).
+        </span>
+        {evalFilter !== 'ALL' && (
+          <button
+            type="button"
+            onClick={() => setEvalFilter('ALL')}
+            className="font-semibold text-[#4E342E] hover:underline cursor-pointer"
+          >
+            Xem tất cả ({data?.rows.length ?? 0} mã)
+          </button>
+        )}
+      </div>
+
       {error && (
         <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
           {error}
@@ -323,8 +460,8 @@ export const VariancePage: React.FC = () => {
       {/* Reconciliation Table */}
       <div className="bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-xs text-[#795548]">
+          <table className="w-full text-sm text-left min-w-[820px]">
+            <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-xs text-[#795548] whitespace-nowrap">
               <tr>
                 <th className="px-4 py-3 font-semibold">Mã hàng</th>
                 <th className="px-4 py-3 font-semibold">Tên nguyên liệu</th>
@@ -338,19 +475,17 @@ export const VariancePage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-[#F2ECE8]">
               {loading ? (
+                <TableRowsSkeleton cols={8} rows={5} />
+              ) : !data || filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-[#8D6E63]">
-                    Đang tính toán đối chiếu hao hụt...
-                  </td>
-                </tr>
-              ) : !data || data.rows.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-[#8D6E63]">
-                    Chưa có dữ liệu tiêu thụ hoặc xuất kho cho {periodLabel.toLowerCase()}.
+                    {evalFilter !== 'ALL'
+                      ? 'Không có nguyên liệu nào thuộc nhóm đánh giá này.'
+                      : `Chưa có dữ liệu tiêu thụ hoặc xuất kho cho ${periodLabel.toLowerCase()}.`}
                   </td>
                 </tr>
               ) : (
-                data.rows.map((r) => {
+                filteredRows.map((r) => {
                   const isBase = unitMode === 'BASE';
                   const unit = isBase ? r.baseUnit : r.warehouseUnit;
                   const theo = isBase ? r.theoreticalBaseQty : r.theoreticalWarehouseQty;
@@ -404,6 +539,9 @@ export const VariancePage: React.FC = () => {
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${badge.className}`}>
                           {badge.label}
                         </span>
+                        <div className="text-[10px] text-[#8D6E63] mt-0.5">
+                          Ngưỡng ≤ {formatNumber(r.allowableVariance)}%
+                        </div>
                       </td>
                     </tr>
                   );

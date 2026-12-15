@@ -33,12 +33,14 @@ export const TX_TYPE_LABELS: Record<string, string> = {
   STOCK_OUT: 'Xuất kho',
   WASTE_OUT: 'Xuất hủy',
   STOCKTAKE: 'Kiểm kê',
-  LOAN_OUT: 'Cho chi nhánh mượn',
-  LOAN_RETURN: 'Chi nhánh trả hàng',
+  LOAN_OUT: 'Mượn hàng chi nhánh',
+  LOAN_RETURN: 'Trả hàng chi nhánh',
 };
 
 export function resolveMediaUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  return `http://localhost:8080${url.startsWith('/') ? url : `/${url}`}`;
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  const mediaBase = import.meta.env.VITE_MEDIA_BASE_URL || (import.meta.env.DEV ? 'http://localhost:8080' : '');
+  return `${mediaBase}${normalized}`;
 }

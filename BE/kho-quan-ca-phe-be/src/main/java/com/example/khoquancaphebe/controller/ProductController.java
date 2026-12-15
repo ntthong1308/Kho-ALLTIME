@@ -17,6 +17,7 @@ import java.util.List;
 public class ProductController {
 
     private final ProductService productService;
+    private final com.example.khoquancaphebe.service.DiscordAlertService discordAlertService;
 
     @GetMapping
     public ResponseEntity<List<ProductResponse>> listProducts(
@@ -82,5 +83,12 @@ public class ProductController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ProductImportResult> importProducts(@Valid @RequestBody ProductImportRequest request) {
         return ResponseEntity.ok(productService.importProducts(request));
+    }
+
+    @PostMapping("/discord-alert")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<java.util.Map<String, String>> triggerDiscordAlert() {
+        String msg = discordAlertService.sendSummaryReport(true);
+        return ResponseEntity.ok(java.util.Map.of("message", msg));
     }
 }

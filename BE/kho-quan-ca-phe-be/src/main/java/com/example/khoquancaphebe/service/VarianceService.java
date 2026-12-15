@@ -187,12 +187,20 @@ public class VarianceService {
                     BigDecimal varianceBase = actualOutBase.subtract(pa.theoreticalBase).subtract(wasteBase);
                     BigDecimal varianceWarehouse = varianceBase.divide(rate, 3, RoundingMode.HALF_UP);
 
+                    BigDecimal variancePct = p.getAllowableVariance() != null
+                            ? p.getAllowableVariance()
+                            : BigDecimal.ZERO;
+                    BigDecimal allowedBase = pa.theoreticalBase.compareTo(BigDecimal.ZERO) > 0
+                            ? pa.theoreticalBase.multiply(variancePct)
+                                    .divide(BigDecimal.valueOf(100), 3, RoundingMode.HALF_UP)
+                            : BigDecimal.ZERO;
+
                     String evaluation;
                     if (pa.theoreticalBase.compareTo(BigDecimal.ZERO) > 0 && actualOutBase.compareTo(BigDecimal.ZERO) == 0) {
                         evaluation = "MISSING_STOCK_OUT";
                     } else if (varianceBase.compareTo(BigDecimal.ZERO) == 0) {
                         evaluation = "MATCHED";
-                    } else if (varianceBase.abs().compareTo(p.getAllowableVariance()) <= 0) {
+                    } else if (varianceBase.abs().compareTo(allowedBase) <= 0) {
                         evaluation = "WITHIN_ALLOWANCE";
                     } else {
                         evaluation = "OVER_VARIANCE";
@@ -205,8 +213,8 @@ public class VarianceService {
                             p.getUnit(),
                             baseUnit,
                             rate,
-                            p.getAllowableVariance(),
-                            p.getVarianceUnit() != null ? p.getVarianceUnit() : baseUnit,
+                            variancePct,
+                            "%",
                             pa.theoreticalBase,
                             theoreticalWarehouse,
                             actualOutBase,

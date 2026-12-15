@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -29,6 +30,7 @@ public class StockTransactionService {
     private final UserRepository userRepository;
     private final AuthService authService;
     private final AuditLogService auditLogService;
+    private final DiscordAlertService discordAlertService;
 
     @Transactional(readOnly = true)
     public List<TransactionResponse> listTransactions(
@@ -136,7 +138,7 @@ public class StockTransactionService {
 
             BigDecimal before = product.getCurrentStock();
             boolean waiveReturn = request.type() == TransactionType.LOAN_RETURN && Boolean.TRUE.equals(itemReq.waiveReturn());
-            BigDecimal delta = computeDelta(request.type(), itemReq.quantity(), before, waiveReturn);
+            BigDecimal delta = computeDelta(request.type(), itemReq.quantity(), before, waiveReturn, branch);
             BigDecimal after = before.add(delta);
 
             if (after.compareTo(BigDecimal.ZERO) < 0) {
@@ -185,6 +187,20 @@ public class StockTransactionService {
                 snapshotOf(saved),
                 trimmedNote != null ? trimmedNote : "Tạo phiếu " + saved.getCode()
         );
+
+        List<Product> lowStockAlerts = saved.getItems().stream()
+                .filter(i -> i.getStockDelta().compareTo(BigDecimal.ZERO) < 0)
+                .map(StockTransactionItem::getProduct)
+                .filter(p -> {
+                    BigDecimal cur = p.getCurrentStock() != null ? p.getCurrentStock() : BigDecimal.ZERO;
+                    BigDecimal min = p.getMinStock() != null ? p.getMinStock() : BigDecimal.ZERO;
+                    return cur.compareTo(min) <= 0;
+                })
+                .distinct()
+                .toList();
+        if (!lowStockAlerts.isEmpty()) {
+            discordAlertService.notifyLowStockItemsAsync(saved.getCode(), lowStockAlerts);
+        }
 
         return toResponse(saved);
     }
@@ -298,13 +314,36 @@ public class StockTransactionService {
         }
     }
 
-    private BigDecimal computeDelta(TransactionType type, BigDecimal qtyOrActual, BigDecimal before, boolean waiveReturn) {
+    private BigDecimal computeDelta(
+            TransactionType type,
+            BigDecimal qtyOrActual,
+            BigDecimal before,
+            boolean waiveReturn,
+            Branch branch
+    ) {
+        boolean isDefaultBranch = isDefaultBranch(branch);
         return switch (type) {
             case STOCK_IN -> qtyOrActual;
-            case STOCK_OUT, WASTE_OUT, LOAN_OUT -> qtyOrActual.negate();
+            case STOCK_OUT, WASTE_OUT -> qtyOrActual.negate();
             case STOCKTAKE -> qtyOrActual.subtract(before);
-            case LOAN_RETURN -> waiveReturn ? BigDecimal.ZERO : qtyOrActual;
+            case LOAN_OUT -> isDefaultBranch ? qtyOrActual : qtyOrActual.negate();
+            case LOAN_RETURN -> waiveReturn
+                    ? BigDecimal.ZERO
+                    : (isDefaultBranch ? qtyOrActual.negate() : qtyOrActual);
         };
+    }
+
+    public static boolean isDefaultBranch(Branch branch) {
+        if (branch == null || branch.getName() == null) {
+            return false;
+        }
+        String normalized = Normalizer.normalize(branch.getName(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'D')
+                .toLowerCase(Locale.ROOT)
+                .trim();
+        return normalized.equals("ut tich") || normalized.contains("ut tich");
     }
 
     private String generateCode(TransactionType type, LocalDate txDate) {

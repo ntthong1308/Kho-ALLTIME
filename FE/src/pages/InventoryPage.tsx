@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
+import { TableRowsSkeleton } from '../components/Skeleton';
 import type { Product, StockCardEntry, StockStatus } from '../types';
 import { formatDate, formatNumber, TX_TYPE_LABELS } from '../utils/format';
 
@@ -190,8 +191,8 @@ export const InventoryPage: React.FC = () => {
       </div>
 
       {/* Search + Filter Pills + Action Buttons (Hình 3) */}
-      <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
+      <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 flex-1 min-w-0">
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-[#8D6E63] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -203,7 +204,7 @@ export const InventoryPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
                 { key: 'ALL', label: 'Tất cả' },
@@ -215,7 +216,7 @@ export const InventoryPage: React.FC = () => {
               <button
                 key={tab.key}
                 onClick={() => setStatusFilter(tab.key)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   statusFilter === tab.key
                     ? 'bg-[#4E342E] text-white'
                     : 'bg-[#FAF6F2] text-[#5D4037] hover:bg-[#EFE8E3]'
@@ -227,10 +228,10 @@ export const InventoryPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={openOrderModal}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#DDD3CC] bg-white hover:bg-[#FAF6F2] text-xs font-semibold text-[#4E342E] cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#DDD3CC] bg-white hover:bg-[#FAF6F2] text-xs font-semibold text-[#4E342E] whitespace-nowrap cursor-pointer"
           >
             <ShoppingCart className="w-3.5 h-3.5" />
             <span>Gợi ý đặt hàng ({orderSuggestionItems.length} món)</span>
@@ -238,7 +239,7 @@ export const InventoryPage: React.FC = () => {
 
           <button
             onClick={exportInventoryCsv}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#DDD3CC] bg-white hover:bg-[#FAF6F2] text-xs font-semibold text-[#4E342E] cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#DDD3CC] bg-white hover:bg-[#FAF6F2] text-xs font-semibold text-[#4E342E] whitespace-nowrap cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Xuất Excel</span>
@@ -255,8 +256,8 @@ export const InventoryPage: React.FC = () => {
       {/* Inventory Table (Hình 3) */}
       <div className="bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] text-xs">
+          <table className="w-full text-sm text-left min-w-[780px]">
+            <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] text-xs whitespace-nowrap">
               <tr>
                 <th className="px-4 py-3 font-semibold">Mã hàng</th>
                 <th className="px-4 py-3 font-semibold">Tên nguyên liệu</th>
@@ -271,11 +272,7 @@ export const InventoryPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-[#F2ECE8]">
               {loading ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-[#8D6E63]">
-                    Đang tải dữ liệu tồn kho...
-                  </td>
-                </tr>
+                <TableRowsSkeleton cols={9} rows={6} />
               ) : filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-4 py-10 text-center text-[#8D6E63]">
@@ -285,8 +282,14 @@ export const InventoryPage: React.FC = () => {
               ) : (
                 filteredProducts.map((p) => {
                   const badge = STATUS_BADGE[p.stockStatus];
+                  const rowHighlight =
+                    p.stockStatus === 'OUT_OF_STOCK'
+                      ? 'border-l-4 border-l-[#C62828] bg-[#FDECEC]/30 hover:bg-[#FDECEC]/50'
+                      : p.stockStatus === 'LOW_STOCK'
+                      ? 'border-l-4 border-l-[#B4690E] bg-[#FEF3DC]/35 hover:bg-[#FEF3DC]/55'
+                      : 'hover:bg-[#FAF8F6]';
                   return (
-                    <tr key={p.id} className="hover:bg-[#FAF8F6] transition-colors">
+                    <tr key={p.id} className={`${rowHighlight} transition-colors`}>
                       <td className="px-4 py-3.5 text-xs font-mono text-[#795548]">{p.code}</td>
                       <td className="px-4 py-3.5 font-semibold text-[#2D1E1B]">{p.name}</td>
                       <td className="px-4 py-3.5 text-[#5D4037]">{p.unit}</td>
@@ -343,7 +346,7 @@ export const InventoryPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto flex-1">
+            <div className="p-4 sm:p-6 overflow-y-auto overflow-x-auto flex-1">
               {orderSuggestionItems.length === 0 ? (
                 <div className="py-10 text-center text-[#5D4037]">
                   Tất cả nguyên liệu đang ở mức tồn kho an toàn.
@@ -400,7 +403,7 @@ export const InventoryPage: React.FC = () => {
               )}
             </div>
 
-            <div className="px-6 py-4 border-t border-[#EAE2DC] bg-[#FAF8F6] flex items-center justify-between gap-3 rounded-b-2xl">
+            <div className="px-4 sm:px-6 py-4 border-t border-[#EAE2DC] bg-[#FAF8F6] flex flex-wrap items-center justify-between gap-3 rounded-b-2xl">
               <div className="text-xs text-[#1E7E45] font-medium">
                 {copiedNotice ? 'Đã sao chép đơn đặt hàng vào clipboard!' : ''}
               </div>
@@ -439,7 +442,7 @@ export const InventoryPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto flex-1">
+            <div className="p-4 sm:p-6 overflow-y-auto overflow-x-auto flex-1">
               {stockCardLoading ? (
                 <div className="py-10 text-center text-[#8D6E63]">Đang tải thẻ kho...</div>
               ) : stockCardEntries.length === 0 ? (

@@ -24,21 +24,29 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final LoginAttemptService loginAttemptService;
 
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         String username = request.username().trim();
-        User user = userRepository.findByUsernameIgnoreCase(username)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Sai tên đăng nhập hoặc mật khẩu."));
+        loginAttemptService.checkNotBlocked(username);
+
+        User user = userRepository.findByUsernameIgnoreCase(username).orElse(null);
+        if (user == null) {
+            loginAttemptService.recordFailure(username);
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Sai tên đăng nhập hoặc mật khẩu.");
+        }
 
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Tài khoản đã bị khóa.");
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            loginAttemptService.recordFailure(username);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Sai tên đăng nhập hoặc mật khẩu.");
         }
 
+        loginAttemptService.recordSuccess(username);
         String token = jwtService.generateToken(user);
         return new AuthResponse(token, UserSummaryDto.from(user));
     }
