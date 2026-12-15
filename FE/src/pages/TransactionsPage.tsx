@@ -11,7 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
+import { ImageLightbox } from '../components/ImageLightbox';
+import { SecureImage } from '../components/SecureImage';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import type { LookupOption, Product, StockTransaction, TransactionType } from '../types';
 import { formatDate, formatNumber, resolveMediaUrl, TX_TYPE_LABELS } from '../utils/format';
 
@@ -51,6 +54,7 @@ interface DraftLine {
 
 export const TransactionsPage: React.FC = () => {
   const { user } = useAuth();
+  const { showSuccess, showError } = useToast();
   const isAdmin = user?.role === 'ADMIN';
   const [mode, setMode] = useState<ModeType>('STOCK_OUT');
 
@@ -79,6 +83,11 @@ export const TransactionsPage: React.FC = () => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    images: string[];
+    index: number;
+    title?: string;
+  } | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -86,7 +95,7 @@ export const TransactionsPage: React.FC = () => {
         apiRequest<Product[]>('/products?activeOnly=true'),
         apiRequest<LookupOption[]>('/lookups/shifts'),
         apiRequest<LookupOption[]>('/lookups/staff'),
-        apiRequest<StockTransaction[]>('/transactions'),
+        apiRequest<StockTransaction[]>('/transactions?limit=15'),
       ]);
       setProducts(prods);
       setShifts(shiftOpts);
@@ -230,14 +239,18 @@ export const TransactionsPage: React.FC = () => {
           })),
         }),
       });
-      setSuccessMsg(`Đã lưu phiếu ${created.code} thành công!`);
+      const msg = `Đã lưu phiếu ${created.code} thành công!`;
+      setSuccessMsg(msg);
+      showSuccess(msg);
       setLines([]);
       setStaffName('');
       setNote('');
       setImageUrls([]);
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Không thể lưu phiếu kho.');
+      const msg = err instanceof ApiError ? err.message : 'Không thể lưu phiếu kho.';
+      setError(msg);
+      showError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -257,10 +270,14 @@ export const TransactionsPage: React.FC = () => {
       await apiRequest(`/transactions/${detailTx.id}`, { method: 'DELETE' });
       const deletedCode = detailTx.code;
       setDetailTx(null);
-      setSuccessMsg(`Đã xóa phiếu ${deletedCode} và hoàn lại tồn kho trước đó!`);
+      const msg = `Đã xóa phiếu ${deletedCode} và hoàn lại tồn kho trước đó!`;
+      setSuccessMsg(msg);
+      showSuccess(msg);
       await loadData();
     } catch (err) {
-      setModalError(err instanceof ApiError ? err.message : 'Không thể xóa phiếu.');
+      const msg = err instanceof ApiError ? err.message : 'Không thể xóa phiếu.';
+      setModalError(msg);
+      showError(msg);
     } finally {
       setDeleting(false);
     }
@@ -279,7 +296,7 @@ export const TransactionsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* 4 Mode Tabs: XUẤT KHO, NHẬP KHO, KIỂM KÊ, XUẤT HỦY */}
-      <div className="inline-flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#EAE2DC]">
+      <div className="grid grid-cols-2 sm:inline-flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#EAE2DC] w-full sm:w-auto">
         {MODES.map((m) => (
           <button
             key={m.key}
@@ -434,18 +451,26 @@ export const TransactionsPage: React.FC = () => {
                   {imageUrls.map((url, idx) => {
                     const resolved = resolveMediaUrl(url);
                     if (!resolved) return null;
+                    const allResolved = imageUrls
+                      .map((u) => resolveMediaUrl(u))
+                      .filter((u): u is string => Boolean(u));
                     return (
                       <div
                         key={`${url}-${idx}`}
                         className="relative group rounded-xl border border-[#DDD3CC] overflow-hidden bg-[#FAF8F6]"
                       >
-                        <a href={resolved} target="_blank" rel="noreferrer">
-                          <img
-                            src={resolved}
-                            alt={`Ảnh ${idx + 1}`}
-                            className="w-full h-24 object-cover"
-                          />
-                        </a>
+                        <SecureImage
+                          src={resolved}
+                          alt={`Ảnh ${idx + 1}`}
+                          className="w-full h-24 object-cover"
+                          onClick={() =>
+                            setLightbox({
+                              images: allResolved,
+                              index: idx,
+                              title: 'Ảnh minh chứng',
+                            })
+                          }
+                        />
                         <button
                           type="button"
                           onClick={() => removeUploadedImage(idx)}
@@ -513,10 +538,112 @@ export const TransactionsPage: React.FC = () => {
             )}
           </div>
 
-          {/* Lines Table */}
-          <div className="border border-[#EAE2DC] rounded-xl overflow-hidden">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-xs text-[#795548]">
+          {/* Mobile Card View (< md): thao tác sửa số lượng & xóa không cần kéo ngang */}
+          <div className="md:hidden space-y-2.5">
+            {lines.length === 0 ? (
+              <div className="border border-[#EAE2DC] rounded-xl px-4 py-8 text-center text-xs text-[#8D6E63]">
+                Tìm kiếm và chọn nguyên liệu ở ô phía trên để thêm vào phiếu.
+              </div>
+            ) : (
+              lines.map((line) => {
+                const after = computeAfterStock(line);
+                const overStock = (mode === 'STOCK_OUT' || mode === 'WASTE_OUT') && after < 0;
+                return (
+                  <div
+                    key={line.product.id}
+                    className={`rounded-xl border p-3.5 space-y-3 ${
+                      overStock
+                        ? 'border-[#C62828] bg-[#FDECEC]/60'
+                        : 'border-[#EAE2DC] bg-[#FAF8F6]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="inline-block font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-white border border-[#E6DDD8] text-[#4E342E] mb-1">
+                          {line.product.code}
+                        </span>
+                        <div className="font-semibold text-sm text-[#2D1E1B] leading-snug">
+                          {line.product.name}
+                        </div>
+                        {overStock && (
+                          <div className="flex items-center gap-1 text-[11px] font-semibold text-[#C62828] mt-1">
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                            <span>Vượt quá tồn kho!</span>
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeLine(line.product.id)}
+                        title="Xóa nguyên liệu"
+                        className="p-2 rounded-lg text-[#C62828] bg-white border border-red-200 hover:bg-red-50 shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-[#5D4037] bg-white rounded-lg px-3 py-2 border border-[#EFE8E3]">
+                      <div>
+                        Tồn hiện tại:{' '}
+                        <strong className="text-[#2D1E1B]">
+                          {formatNumber(line.product.currentStock)} {line.product.unit}
+                        </strong>
+                      </div>
+                      <div>
+                        Sau phiếu:{' '}
+                        <strong className={overStock ? 'text-[#C62828]' : 'text-[#1E7E45]'}>
+                          {formatNumber(after)} {line.product.unit}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs font-semibold text-[#4E342E]">
+                        {mode === 'STOCKTAKE' ? 'Tồn thực tế' : 'Số lượng'} ({line.product.unit})
+                      </span>
+                      <div
+                        className={`inline-flex items-center rounded-xl border bg-white ${
+                          overStock ? 'border-[#C62828]' : 'border-[#DDD3CC]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => updateLineValue(line.product.id, line.value - 1)}
+                          className="px-3 py-2 text-[#5D4037] hover:bg-[#FAF6F2] cursor-pointer"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={line.value}
+                          onChange={(e) =>
+                            updateLineValue(line.product.id, Number(e.target.value))
+                          }
+                          className={`w-16 text-center text-sm font-bold focus:outline-none ${
+                            overStock ? 'text-[#C62828]' : 'text-[#2D1E1B]'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => updateLineValue(line.product.id, line.value + 1)}
+                          className="px-3 py-2 text-[#5D4037] hover:bg-[#FAF6F2] cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop/Tablet Lines Table (md+) */}
+          <div className="hidden md:block border border-[#EAE2DC] rounded-xl overflow-x-auto">
+            <table className="w-full text-sm text-left min-w-[680px]">
+              <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-xs text-[#795548] whitespace-nowrap">
                 <tr>
                   <th className="px-3.5 py-2.5">Mã</th>
                   <th className="px-3.5 py-2.5">Tên hàng</th>
@@ -656,8 +783,8 @@ export const TransactionsPage: React.FC = () => {
             <h3 className="text-sm font-bold text-[#2D1E1B]">Phiếu kho vừa lập gần đây</h3>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548]">
+            <table className="w-full text-xs text-left min-w-[760px]">
+              <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] whitespace-nowrap">
                 <tr>
                   <th className="px-4 py-2.5">Mã phiếu</th>
                   <th className="px-4 py-2.5">Ngày</th>
@@ -676,11 +803,11 @@ export const TransactionsPage: React.FC = () => {
                     onClick={() => openDetailModal(tx)}
                     className="hover:bg-[#FAF8F6] cursor-pointer"
                   >
-                    <td className="px-4 py-2.5 font-mono font-semibold text-[#4E342E]">{tx.code}</td>
-                    <td className="px-4 py-2.5">{formatDate(tx.txDate)}</td>
-                    <td className="px-4 py-2.5">{TX_TYPE_LABELS[tx.type] ?? tx.type}</td>
-                    <td className="px-4 py-2.5 text-[#795548]">{tx.shiftName || '-'}</td>
-                    <td className="px-4 py-2.5">{tx.createdByName}</td>
+                    <td className="px-4 py-2.5 font-mono font-semibold text-[#4E342E] whitespace-nowrap">{tx.code}</td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(tx.txDate)}</td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">{TX_TYPE_LABELS[tx.type] ?? tx.type}</td>
+                    <td className="px-4 py-2.5 text-[#795548] whitespace-nowrap">{tx.shiftName || '-'}</td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">{tx.createdByName}</td>
                     <td className="px-4 py-2.5 text-[#5D4037]">
                       {tx.items
                         .map((i) => `${i.productCode} (${formatNumber(i.quantity)} ${i.unit})`)
@@ -742,7 +869,7 @@ export const TransactionsPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto flex-1 space-y-4">
+            <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
               {modalError && (
                 <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
                   {modalError}
@@ -762,19 +889,23 @@ export const TransactionsPage: React.FC = () => {
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {detailImageList.map((imgSrc, idx) => (
-                      <a
+                      <div
                         key={`${imgSrc}-${idx}`}
-                        href={imgSrc}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block rounded-xl border border-[#EAE2DC] overflow-hidden bg-[#FAF8F6] hover:opacity-95"
+                        className="rounded-xl border border-[#EAE2DC] overflow-hidden bg-[#FAF8F6] hover:opacity-95"
                       >
-                        <img
+                        <SecureImage
                           src={imgSrc}
                           alt={`Ảnh phiếu ${detailTx.code} #${idx + 1}`}
                           className="w-full h-36 object-cover"
+                          onClick={() =>
+                            setLightbox({
+                              images: detailImageList,
+                              index: idx,
+                              title: `Phiếu ${detailTx.code}`,
+                            })
+                          }
                         />
-                      </a>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -871,6 +1002,15 @@ export const TransactionsPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {lightbox && (
+        <ImageLightbox
+          images={lightbox.images}
+          initialIndex={lightbox.index}
+          title={lightbox.title}
+          onClose={() => setLightbox(null)}
+        />
       )}
     </div>
   );

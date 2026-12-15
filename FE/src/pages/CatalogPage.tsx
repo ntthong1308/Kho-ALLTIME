@@ -33,7 +33,7 @@ const EMPTY_FORM: ProductFormState = {
   baseUnit: 'Gram',
   conversionRate: '1000',
   allowableVariance: '0',
-  varianceUnit: 'Gram',
+  varianceUnit: '%',
   minStock: '5',
   currentStock: '0',
   isActive: true,
@@ -47,6 +47,7 @@ export const CatalogPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showFormModal, setShowFormModal] = useState(false);
@@ -78,11 +79,16 @@ export const CatalogPage: React.FC = () => {
   }, [fetchProducts]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = appliedSearch.trim().toLowerCase();
     return products.filter(
       (p) => !q || p.code.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)
     );
-  }, [products, search]);
+  }, [products, appliedSearch]);
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAppliedSearch(search);
+  };
 
   const openCreateModal = () => {
     setEditingProduct(null);
@@ -100,7 +106,7 @@ export const CatalogPage: React.FC = () => {
       baseUnit: p.baseUnit ?? '',
       conversionRate: String(p.conversionRate),
       allowableVariance: String(p.allowableVariance),
-      varianceUnit: p.varianceUnit ?? p.baseUnit ?? '',
+      varianceUnit: '%',
       minStock: String(p.minStock),
       currentStock: String(p.currentStock),
       isActive: p.isActive,
@@ -237,16 +243,25 @@ export const CatalogPage: React.FC = () => {
 
       {/* Top Search & Action Bar (Hình 4) */}
       <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-[#8D6E63] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm mã hàng hoặc tên nguyên liệu..."
-            className="w-full pl-9 pr-3 py-2 rounded-full border border-[#E6DDD8] bg-[#FAF8F6] text-xs focus:outline-none focus:bg-white focus:border-[#4E342E]"
-          />
-        </div>
+        <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-72">
+            <Search className="w-4 h-4 text-[#8D6E63] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm mã hàng hoặc tên nguyên liệu..."
+              className="w-full pl-9 pr-3 py-2 rounded-full border border-[#E6DDD8] bg-[#FAF8F6] text-xs focus:outline-none focus:bg-white focus:border-[#4E342E]"
+            />
+          </div>
+          <button
+            type="submit"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#4E342E] hover:bg-[#3E2723] text-white text-xs font-semibold shadow-sm whitespace-nowrap cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>Tìm kiếm</span>
+          </button>
+        </form>
 
         {isAdmin && (
           <div className="flex items-center gap-2">
@@ -441,25 +456,32 @@ export const CatalogPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#4E342E] mb-1">Ngưỡng hao hụt *</label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    step="any"
-                    value={form.allowableVariance}
-                    onChange={(e) => setForm((f) => ({ ...f, allowableVariance: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDD3CC] text-sm"
-                  />
+                  <label className="block text-xs font-semibold text-[#4E342E] mb-1">
+                    Ngưỡng hao hụt (%) *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      required
+                      min="0"
+                      max="100"
+                      step="any"
+                      value={form.allowableVariance}
+                      onChange={(e) => setForm((f) => ({ ...f, allowableVariance: e.target.value }))}
+                      className="w-full pl-3 pr-8 py-2 rounded-xl border border-[#DDD3CC] text-sm"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#795548]">
+                      %
+                    </span>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#4E342E] mb-1">Đơn vị ngưỡng</label>
                   <input
                     type="text"
-                    value={form.varianceUnit}
-                    onChange={(e) => setForm((f) => ({ ...f, varianceUnit: e.target.value }))}
-                    placeholder="Gram, ml..."
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDD3CC] text-sm"
+                    readOnly
+                    value="%"
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD3CC] bg-[#FAF6F2] text-sm font-semibold text-[#795548]"
                   />
                 </div>
                 <div>

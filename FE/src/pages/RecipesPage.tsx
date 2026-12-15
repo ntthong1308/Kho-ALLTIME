@@ -407,8 +407,8 @@ export const RecipesPage: React.FC = () => {
               </div>
 
               {/* Recipe Lines Table */}
-              <div className="border border-[#EAE2DC] rounded-xl overflow-hidden">
-                <table className="w-full text-sm text-left">
+              <div className="border border-[#EAE2DC] rounded-xl overflow-x-auto">
+                <table className="w-full text-sm text-left min-w-[560px]">
                   <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-xs text-[#795548]">
                     <tr>
                       <th className="px-3.5 py-2.5">Mã kho</th>

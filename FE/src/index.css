@@ -9,9 +9,11 @@
     --coffee-border: #E6DDD8;
   }
 
+  html,
   body {
     background-color: #FAF8F6;
     color: #2D1E1B;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overflow-x: hidden;
   }
 }

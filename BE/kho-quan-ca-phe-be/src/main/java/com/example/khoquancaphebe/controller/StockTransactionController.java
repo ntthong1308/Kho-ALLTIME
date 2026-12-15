@@ -32,11 +32,16 @@ public class StockTransactionController {
             @RequestParam(required = false) Long shiftId,
             @RequestParam(required = false) Long branchId,
             @RequestParam(required = false) Long createdById,
-            @RequestParam(required = false) TransactionStatus status
+            @RequestParam(required = false) TransactionStatus status,
+            @RequestParam(required = false) Integer limit
     ) {
-        return ResponseEntity.ok(
-                transactionService.listTransactions(fromDate, toDate, type, shiftId, branchId, createdById, status)
+        List<TransactionResponse> list = transactionService.listTransactions(
+                fromDate, toDate, type, shiftId, branchId, createdById, status
         );
+        if (limit != null && limit > 0 && list.size() > limit) {
+            list = list.subList(0, limit);
+        }
+        return ResponseEntity.ok(list);
     }
 
     @GetMapping("/{id}")
