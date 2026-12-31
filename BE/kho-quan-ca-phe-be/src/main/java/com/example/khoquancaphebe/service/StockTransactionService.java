@@ -59,6 +59,9 @@ public class StockTransactionService {
     @Transactional
     public TransactionResponse createTransaction(CreateTransactionRequest request) {
         User currentActor = authService.getCurrentUserEntity();
+        if (request.type() == TransactionType.STOCKTAKE && currentActor.getRole() != UserRole.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ tài khoản ADMIN mới được tạo phiếu kiểm kê.");
+        }
         User creator = currentActor;
         String customStaffPrefix = null;
         if (request.staffUserId() != null) {
@@ -131,9 +134,13 @@ public class StockTransactionService {
                 .status(TransactionStatus.POSTED)
                 .build();
 
+        List<CreateTransactionRequest.TransactionItemRequest> sortedItems = request.items().stream()
+                .sorted(Comparator.comparing(CreateTransactionRequest.TransactionItemRequest::productId))
+                .toList();
+
         List<StockTransactionItem> txItems = new ArrayList<>();
-        for (CreateTransactionRequest.TransactionItemRequest itemReq : request.items()) {
-            Product product = productRepository.findById(itemReq.productId())
+        for (CreateTransactionRequest.TransactionItemRequest itemReq : sortedItems) {
+            Product product = productRepository.findByIdForUpdate(itemReq.productId())
                     .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Không tìm thấy nguyên liệu ID " + itemReq.productId()));
 
             BigDecimal before = product.getCurrentStock();
@@ -157,6 +164,9 @@ public class StockTransactionService {
             if (request.type() == TransactionType.STOCK_OUT) {
                 BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
                 product.setBarStock(currentBar.add(itemReq.quantity()));
+            } else if (request.type() == TransactionType.WASTE_OUT) {
+                BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
+                product.setBarStock(currentBar.subtract(itemReq.quantity()).max(BigDecimal.ZERO));
             }
             productRepository.save(product);
 
@@ -228,6 +238,9 @@ public class StockTransactionService {
             if (tx.getType() == TransactionType.STOCK_OUT) {
                 BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
                 product.setBarStock(currentBar.subtract(item.getQuantity()).max(BigDecimal.ZERO));
+            } else if (tx.getType() == TransactionType.WASTE_OUT) {
+                BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
+                product.setBarStock(currentBar.add(item.getQuantity()));
             }
             productRepository.save(product);
         }
@@ -270,6 +283,9 @@ public class StockTransactionService {
                 if (tx.getType() == TransactionType.STOCK_OUT) {
                     BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
                     product.setBarStock(currentBar.subtract(item.getQuantity()).max(BigDecimal.ZERO));
+                } else if (tx.getType() == TransactionType.WASTE_OUT) {
+                    BigDecimal currentBar = product.getBarStock() != null ? product.getBarStock() : BigDecimal.ZERO;
+                    product.setBarStock(currentBar.add(item.getQuantity()));
                 }
                 productRepository.save(product);
             }
@@ -308,7 +324,9 @@ public class StockTransactionService {
         boolean requiresImage = type == TransactionType.STOCK_IN
                 || type == TransactionType.STOCK_OUT
                 || type == TransactionType.WASTE_OUT
-                || type == TransactionType.STOCKTAKE;
+                || type == TransactionType.STOCKTAKE
+                || type == TransactionType.LOAN_OUT
+                || type == TransactionType.LOAN_RETURN;
         if (requiresImage && (imageUrls == null || imageUrls.isEmpty())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng đính kèm ít nhất 1 hình ảnh minh chứng trước khi tạo phiếu.");
         }
@@ -324,7 +342,8 @@ public class StockTransactionService {
         boolean isDefaultBranch = isDefaultBranch(branch);
         return switch (type) {
             case STOCK_IN -> qtyOrActual;
-            case STOCK_OUT, WASTE_OUT -> qtyOrActual.negate();
+            case STOCK_OUT -> qtyOrActual.negate();
+            case WASTE_OUT -> BigDecimal.ZERO;
             case STOCKTAKE -> qtyOrActual.subtract(before);
             case LOAN_OUT -> isDefaultBranch ? qtyOrActual : qtyOrActual.negate();
             case LOAN_RETURN -> waiveReturn

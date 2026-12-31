@@ -14,6 +14,9 @@ public record BarStockMonthlyResponse(
         BigDecimal monthlyInFromMain,
         BigDecimal prevMonthInFromMain,
         BigDecimal cumulativeUpToMonthEnd,
-        BigDecimal monthlyWaste
+        BigDecimal monthlyWaste,
+        BigDecimal openingBarStock,
+        BigDecimal monthlySoldConsumed,
+        BigDecimal closingBarStock
 ) {
 }

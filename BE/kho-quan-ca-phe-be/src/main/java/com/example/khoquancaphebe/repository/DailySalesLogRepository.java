@@ -42,4 +42,15 @@ public interface DailySalesLogRepository extends JpaRepository<DailySalesLog, Lo
             @Param("toDate") LocalDate toDate,
             @Param("shiftId") Long shiftId
     );
+
+    @Query("""
+            SELECT DISTINCT d
+            FROM DailySalesLog d
+            LEFT JOIN FETCH d.items i
+            LEFT JOIN FETCH i.menuItem
+            WHERE d.salesDate <= :toDate
+            """)
+    List<DailySalesLog> findUpToDate(@Param("toDate") LocalDate toDate);
+
+    boolean existsByCreatedById(Long createdById);
 }

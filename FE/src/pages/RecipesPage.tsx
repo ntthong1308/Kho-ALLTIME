@@ -28,8 +28,8 @@ export const RecipesPage: React.FC = () => {
   const [deletingMenu, setDeletingMenu] = useState<MenuItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const loadData = useCallback(async (keepSelectedId?: number | null) => {
-    setLoading(true);
+  const loadData = useCallback(async (keepSelectedId?: number | null, silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const [menus, prods] = await Promise.all([
@@ -54,7 +54,7 @@ export const RecipesPage: React.FC = () => {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể tải danh sách món & công thức.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedId]);
 
@@ -140,7 +140,7 @@ export const RecipesPage: React.FC = () => {
         }),
       });
       setSuccessMsg(`Đã lưu công thức "${selectedMenu.name}" và đồng bộ quy đổi kho!`);
-      await loadData(selectedMenu.id);
+      await loadData(selectedMenu.id, true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể lưu công thức.');
     } finally {
@@ -157,7 +157,7 @@ export const RecipesPage: React.FC = () => {
         method: 'POST',
       });
       setSuccessMsg(`Đã nhân bản thành món "${created.name}".`);
-      await loadData(created.id);
+      await loadData(created.id, true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể nhân bản công thức.');
     }
@@ -192,7 +192,7 @@ export const RecipesPage: React.FC = () => {
         });
         setShowMenuModal(false);
         setSuccessMsg(`Đã cập nhật món "${updated.name}".`);
-        await loadData(updated.id);
+        await loadData(updated.id, true);
       } else {
         const created = await apiRequest<MenuItem>('/menu-items', {
           method: 'POST',
@@ -203,7 +203,7 @@ export const RecipesPage: React.FC = () => {
         });
         setShowMenuModal(false);
         setSuccessMsg(`Đã thêm món "${created.name}".`);
-        await loadData(created.id);
+        await loadData(created.id, true);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể lưu món bán.');
@@ -222,7 +222,7 @@ export const RecipesPage: React.FC = () => {
       await apiRequest(`/menu-items/${deletingMenu.id}`, { method: 'DELETE' });
       setDeletingMenu(null);
       setSuccessMsg(`Đã xóa món "${deletedName}".`);
-      await loadData(wasSelected ? null : selectedId);
+      await loadData(wasSelected ? null : selectedId, true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể xóa món bán.');
     } finally {
@@ -231,7 +231,7 @@ export const RecipesPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 lg:h-full lg:overflow-y-auto lg:pr-1">
       {error && (
         <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
           {error}

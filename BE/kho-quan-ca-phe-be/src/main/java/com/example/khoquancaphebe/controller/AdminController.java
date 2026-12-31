@@ -40,6 +40,17 @@ public class AdminController {
         return ResponseEntity.ok(adminService.updateUser(id, request));
     }
 
+    @PatchMapping("/users/{id}/toggle-active")
+    public ResponseEntity<UserSummaryDto> toggleUserActive(@PathVariable Long id) {
+        return ResponseEntity.ok(adminService.toggleUserActive(id));
+    }
+
+    @DeleteMapping("/users/{id}")
+    public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
+        adminService.deleteUser(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/shifts")
     public ResponseEntity<List<Shift>> listShifts() {
         return ResponseEntity.ok(adminService.listShifts());

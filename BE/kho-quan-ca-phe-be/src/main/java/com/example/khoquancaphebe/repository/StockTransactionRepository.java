@@ -53,4 +53,6 @@ public interface StockTransactionRepository extends JpaRepository<StockTransacti
             WHERE t.id = :id
             """)
     Optional<StockTransaction> findByIdWithDetails(@Param("id") Long id);
+
+    boolean existsByCreatedById(Long createdById);
 }

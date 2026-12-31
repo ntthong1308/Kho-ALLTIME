@@ -56,4 +56,34 @@ public class LoginAttemptService {
         if (username == null) return;
         attempts.remove(username.trim().toLowerCase());
     }
+
+    private final Map<String, AttemptState> registerAttempts = new ConcurrentHashMap<>();
+
+    public void checkAndRecordRegisterAttempt(String clientKey) {
+        if (clientKey == null || clientKey.isBlank()) return;
+        String key = clientKey.trim();
+        Instant now = Instant.now();
+        registerAttempts.compute(key, (k, existing) -> {
+            AttemptState state = existing;
+            if (state == null || (state.lockedUntil != null && !now.isBefore(state.lockedUntil))) {
+                state = new AttemptState();
+            }
+            if (state.lockedUntil != null && now.isBefore(state.lockedUntil)) {
+                long mins = Math.max(1, Duration.between(now, state.lockedUntil).toMinutes() + 1);
+                throw new ApiException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Bạn đã thao tác đăng ký quá nhiều lần. Vui lòng thử lại sau " + mins + " phút."
+                );
+            }
+            state.failures++;
+            if (state.failures > MAX_ATTEMPTS) {
+                state.lockedUntil = now.plus(LOCK_DURATION);
+                throw new ApiException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Bạn đã thao tác đăng ký quá nhiều lần. Vui lòng thử lại sau 15 phút."
+                );
+            }
+            return state;
+        });
+    }
 }

@@ -1,0 +1,28 @@
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment & Secrets
+.env
+.env.*
+be.env
+*.key
+*.pem
+
+# Uploads & Local Data
+uploads/
+FE/public/uploads/
+BE/kho-quan-ca-phe-be/uploads/
+
+# Build Outputs & Dependencies
+node_modules/
+FE/node_modules/
+FE/dist/
+FE/tsconfig.app.tsbuildinfo
+BE/kho-quan-ca-phe-be/target/
+
+# IDE
+.idea/
+.vscode/
+*.iml

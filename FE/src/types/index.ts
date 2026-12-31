@@ -174,6 +174,7 @@ export interface SalesItemOutput {
   menuItemCode: string;
   menuItemName: string;
   soldQty: number;
+  unit?: string;
 }
 
 export interface SalesLogResponse {
@@ -183,6 +184,24 @@ export interface SalesLogResponse {
   shiftName: string | null;
   note: string | null;
   items: SalesItemOutput[];
+}
+
+export interface ExcelUnmatchedRow {
+  rowNumber: number;
+  itemCode: string;
+  itemName: string;
+  soldQty: number;
+  unit?: string;
+}
+
+export interface ExcelImportPreviewResponse {
+  sheetUsed: string;
+  detectedFromDate?: string | null;
+  detectedToDate?: string | null;
+  totalRowsRead: number;
+  totalMatchedQty: number;
+  matchedItems: SalesItemOutput[];
+  unmatchedItems: ExcelUnmatchedRow[];
 }
 
 export type VarianceEvaluation =
@@ -224,6 +243,9 @@ export interface BarStockMonthlyItem {
   prevMonthInFromMain: number;
   cumulativeUpToMonthEnd: number;
   monthlyWaste: number;
+  openingBarStock: number;
+  monthlySoldConsumed: number;
+  closingBarStock: number;
 }
 
 export interface ReconciliationResponse {

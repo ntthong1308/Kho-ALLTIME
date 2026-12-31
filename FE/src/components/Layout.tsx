@@ -28,61 +28,69 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   {
     to: '/',
-    label: 'Kho tổng',
-    title: 'Kho tổng & Đặt hàng',
+    label: 'Kho Tổng',
+    title: 'Kho Tổng',
     icon: Boxes,
   },
   {
     to: '/bar-stock',
-    label: 'Kho pha chế',
-    title: 'Kho pha chế (Nhận hàng xuất từ Kho tổng)',
+    label: 'Kho Pha Chế',
+    title: 'Kho Pha Chế',
     icon: CupSoda,
     adminOnly: true,
   },
   {
     to: '/transactions',
-    label: 'Tạo phiếu',
-    title: 'Tạo phiếu Xuất / Nhập / Kiểm kê',
+    label: 'Tạo Phiếu',
+    title: 'Tạo Phiếu',
     icon: FileText,
   },
   {
     to: '/loans',
     label: 'Mượn – Trả',
-    title: 'Sổ Mượn – Trả chi nhánh',
+    title: 'Mượn – Trả',
     icon: ArrowLeftRight,
   },
   {
     to: '/reports',
-    label: 'Báo cáo & Thẻ kho',
-    title: 'Báo cáo Xuất Nhập & Thẻ kho',
+    label: 'Báo Cáo & Thẻ Kho',
+    title: 'Báo Cáo & Thẻ Kho',
     icon: FileSpreadsheet,
     adminOnly: true,
   },
+  // Tạm ẩn chức năng Biểu Đồ & Tổng Quan (bỏ comment để bật lại khi cần)
+  // {
+  //   to: '/dashboard',
+  //   label: 'Biểu Đồ & Tổng Quan',
+  //   title: 'Biểu Đồ & Tổng Quan',
+  //   icon: BarChart3,
+  //   adminOnly: true,
+  // },
   {
     to: '/products',
-    label: 'Danh mục hàng',
-    title: 'Danh mục nguyên liệu',
+    label: 'Danh Mục Hàng',
+    title: 'Danh Mục Hàng',
     icon: Package,
     adminOnly: true,
   },
   {
     to: '/recipes',
-    label: 'Món & Công thức',
-    title: 'Quản lý Món & Công thức định mức',
+    label: 'Món & Công Thức',
+    title: 'Món & Công Thức',
     icon: Coffee,
     adminOnly: true,
   },
   {
     to: '/variance',
-    label: 'Đối chiếu Hao hụt',
-    title: 'Đối chiếu Hao hụt (Công thức vs. Xuất kho)',
+    label: 'Đối Chiếu Hao Hụt',
+    title: 'Đối Chiếu Hao Hụt',
     icon: Scale,
     adminOnly: true,
   },
   {
     to: '/admin',
-    label: 'Nhân viên & Quyền',
-    title: 'Nhân viên, Ca làm việc & Phân quyền',
+    label: 'Phân Quyền',
+    title: 'Phân Quyền',
     icon: Users,
     adminOnly: true,
   },
@@ -182,7 +190,7 @@ export const Layout: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#FAF8F6] text-[#2D1E1B]">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[#FAF8F6] text-[#2D1E1B]">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex w-[240px] shrink-0 bg-white border-r border-[#EAE2DC] flex-col justify-between sticky top-0 h-screen">
         {renderSidebarContent(false)}
@@ -202,9 +210,9 @@ export const Layout: React.FC = () => {
       )}
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
         {/* Top Bar */}
-        <header className="h-14 sm:h-16 bg-white border-b border-[#EAE2DC] px-3.5 sm:px-6 lg:px-7 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <header className="h-14 sm:h-16 shrink-0 bg-white border-b border-[#EAE2DC] px-3.5 sm:px-6 lg:px-7 flex items-center justify-between gap-3 sticky top-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -240,7 +248,7 @@ export const Layout: React.FC = () => {
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-[1400px] w-full mx-auto min-w-0">
+        <main className="flex-1 min-h-0 flex flex-col p-3 sm:p-5 lg:p-6 max-w-[1400px] w-full mx-auto min-w-0 lg:overflow-hidden">
           <Outlet />
         </main>
       </div>

@@ -6,6 +6,7 @@ import com.example.khoquancaphebe.dto.transaction.CreateTransactionRequest;
 import com.example.khoquancaphebe.dto.transaction.TransactionResponse;
 import com.example.khoquancaphebe.entity.*;
 import com.example.khoquancaphebe.repository.BranchRepository;
+import com.example.khoquancaphebe.repository.ProductRepository;
 import com.example.khoquancaphebe.repository.StockTransactionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -24,7 +25,10 @@ public class LoanService {
 
     private final StockTransactionRepository transactionRepository;
     private final BranchRepository branchRepository;
+    private final ProductRepository productRepository;
     private final StockTransactionService transactionService;
+    private final AuthService authService;
+    private final AuditLogService auditLogService;
 
     @Transactional(readOnly = true)
     public LoanSummaryResponse getLoanSummary(Long branchId) {
@@ -136,6 +140,111 @@ public class LoanService {
         }
 
         return transactionService.createTransaction(request);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TransactionResponse> listRecentLoans(Long branchId, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        return transactionRepository.searchTransactions(
+                        null, null, null, null, branchId, null, null
+                ).stream()
+                .filter(tx -> tx.getType() == TransactionType.LOAN_OUT || tx.getType() == TransactionType.LOAN_RETURN)
+                .limit(safeLimit)
+                .map(transactionService::toResponse)
+                .toList();
+    }
+
+    @Transactional
+    public TransactionResponse updateLoanItemQuantity(Long transactionId, Long itemId, BigDecimal newQuantity) {
+        if (newQuantity == null || newQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Số lượng phải lớn hơn 0.");
+        }
+
+        StockTransaction tx = transactionRepository.findByIdWithDetails(transactionId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy phiếu mượn/trả."));
+
+        if (tx.getType() != TransactionType.LOAN_OUT && tx.getType() != TransactionType.LOAN_RETURN) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ sửa số lượng cho phiếu Mượn/Trả.");
+        }
+        if (tx.getStatus() != TransactionStatus.POSTED) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Không thể sửa phiếu đã hủy.");
+        }
+
+        StockTransactionItem targetItem = tx.getItems().stream()
+                .filter(i -> i.getId().equals(itemId))
+                .findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy dòng nguyên liệu trong phiếu."));
+
+        Product product = targetItem.getProduct();
+        BigDecimal oldQty = targetItem.getQuantity();
+        BigDecimal oldDelta = targetItem.getStockDelta();
+
+        if (tx.getType() == TransactionType.LOAN_RETURN && tx.getBranch() != null) {
+            LoanSummaryResponse summary = getLoanSummary(tx.getBranch().getId());
+            BigDecimal currentDebt = summary.items().stream()
+                    .filter(i -> i.productId().equals(product.getId()))
+                    .map(LoanSummaryResponse.LoanSummaryItemDto::remainingDebt)
+                    .findFirst()
+                    .orElse(BigDecimal.ZERO);
+            BigDecimal maxAllowedReturn = currentDebt.add(oldQty);
+            if (newQuantity.compareTo(maxAllowedReturn) > 0) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Số lượng trả vượt quá tổng số nợ có thể trả (" + fmt(maxAllowedReturn) + ")."
+                );
+            }
+        }
+
+        boolean isDefaultBranch = StockTransactionService.isDefaultBranch(tx.getBranch());
+        boolean waiveReturn = tx.getType() == TransactionType.LOAN_RETURN && Boolean.TRUE.equals(targetItem.getWaiveReturn());
+        BigDecimal newDelta;
+        if (tx.getType() == TransactionType.LOAN_OUT) {
+            newDelta = isDefaultBranch ? newQuantity : newQuantity.negate();
+        } else {
+            newDelta = waiveReturn
+                    ? BigDecimal.ZERO
+                    : (isDefaultBranch ? newQuantity.negate() : newQuantity);
+        }
+
+        BigDecimal stockAdjustment = newDelta.subtract(oldDelta);
+        BigDecimal currentStock = product.getCurrentStock() != null ? product.getCurrentStock() : BigDecimal.ZERO;
+        BigDecimal updatedStock = currentStock.add(stockAdjustment);
+        if (updatedStock.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    String.format("Không thể sửa vì tồn kho [%s] %s sẽ bị âm.", product.getCode(), product.getName())
+            );
+        }
+
+        product.setCurrentStock(updatedStock);
+        productRepository.save(product);
+
+        targetItem.setQuantity(newQuantity);
+        targetItem.setStockDelta(newDelta);
+        targetItem.setStockAfter(targetItem.getStockBefore().add(newDelta));
+        StockTransaction saved = transactionRepository.save(tx);
+
+        auditLogService.log(
+                AuditEntityType.TRANSACTION,
+                String.valueOf(saved.getId()),
+                AuditAction.UPDATE,
+                authService.getCurrentUserEntity(),
+                Map.of("productCode", product.getCode(), "quantity", oldQty),
+                Map.of("productCode", product.getCode(), "quantity", newQuantity),
+                "Sửa số lượng phiếu " + saved.getCode() + " [" + product.getCode() + "]: " + fmt(oldQty) + " -> " + fmt(newQuantity)
+        );
+
+        return transactionService.toResponse(saved);
+    }
+
+    @Transactional
+    public void deleteLoanTransaction(Long transactionId) {
+        StockTransaction tx = transactionRepository.findByIdWithDetails(transactionId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy phiếu mượn/trả."));
+        if (tx.getType() != TransactionType.LOAN_OUT && tx.getType() != TransactionType.LOAN_RETURN) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ xóa phiếu Mượn/Trả tại màn hình này.");
+        }
+        transactionService.deleteTransaction(transactionId);
     }
 
     private String fmt(BigDecimal v) {

@@ -17,4 +17,6 @@ public interface StockAuditLogRepository extends JpaRepository<StockAuditLog, Lo
             countQuery = "SELECT COUNT(l) FROM StockAuditLog l"
     )
     Page<StockAuditLog> findPagedWithActor(Pageable pageable);
+
+    boolean existsByActorId(Long actorId);
 }

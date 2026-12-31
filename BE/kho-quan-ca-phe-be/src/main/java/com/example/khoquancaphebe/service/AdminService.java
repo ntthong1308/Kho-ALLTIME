@@ -7,9 +7,13 @@ import com.example.khoquancaphebe.entity.Branch;
 import com.example.khoquancaphebe.entity.Shift;
 import com.example.khoquancaphebe.entity.User;
 import com.example.khoquancaphebe.repository.BranchRepository;
+import com.example.khoquancaphebe.repository.DailySalesLogRepository;
 import com.example.khoquancaphebe.repository.ShiftRepository;
+import com.example.khoquancaphebe.repository.StockAuditLogRepository;
+import com.example.khoquancaphebe.repository.StockTransactionRepository;
 import com.example.khoquancaphebe.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -24,6 +28,10 @@ public class AdminService {
     private final UserRepository userRepository;
     private final ShiftRepository shiftRepository;
     private final BranchRepository branchRepository;
+    private final StockTransactionRepository transactionRepository;
+    private final StockAuditLogRepository auditLogRepository;
+    private final DailySalesLogRepository salesLogRepository;
+    private final AuthService authService;
     private final PasswordEncoder passwordEncoder;
 
     @Transactional(readOnly = true)
@@ -34,6 +42,7 @@ public class AdminService {
     }
 
     @Transactional
+    @CacheEvict(value = "lookups_staff", allEntries = true)
     public UserSummaryDto createUser(CreateUserRequest req) {
         String username = req.username().trim();
         if (userRepository.existsByUsernameIgnoreCase(username)) {
@@ -50,6 +59,7 @@ public class AdminService {
     }
 
     @Transactional
+    @CacheEvict(value = "lookups_staff", allEntries = true)
     public UserSummaryDto updateUser(Long id, UpdateUserRequest req) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản."));
@@ -62,12 +72,46 @@ public class AdminService {
         return UserSummaryDto.from(userRepository.save(user));
     }
 
+    @Transactional
+    @CacheEvict(value = "lookups_staff", allEntries = true)
+    public UserSummaryDto toggleUserActive(Long id) {
+        User currentUser = authService.getCurrentUserEntity();
+        if (currentUser.getId().equals(id)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Không thể tự tắt hoạt động tài khoản đang đăng nhập.");
+        }
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản."));
+        user.setIsActive(!Boolean.TRUE.equals(user.getIsActive()));
+        return UserSummaryDto.from(userRepository.save(user));
+    }
+
+    @Transactional
+    @CacheEvict(value = "lookups_staff", allEntries = true)
+    public void deleteUser(Long id) {
+        User currentUser = authService.getCurrentUserEntity();
+        if (currentUser.getId().equals(id)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Không thể tự xóa tài khoản đang đăng nhập.");
+        }
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản."));
+        if (transactionRepository.existsByCreatedById(id)
+                || auditLogRepository.existsByActorId(id)
+                || salesLogRepository.existsByCreatedById(id)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Tài khoản đã có lịch sử lập phiếu hoặc thao tác hệ thống. Hãy gạt tắt trạng thái hoạt động thay vì xóa để giữ nguyên dữ liệu kiểm kê."
+            );
+        }
+        userRepository.delete(user);
+    }
+
     @Transactional(readOnly = true)
     public List<Shift> listShifts() {
         return shiftRepository.findAllByOrderByIdAsc();
     }
 
     @Transactional
+    @CacheEvict(value = "lookups_shifts", allEntries = true)
     public Shift createShift(ShiftRequest req) {
         String name = req.name().trim();
         if (shiftRepository.findByNameIgnoreCase(name).isPresent()) {
@@ -80,6 +124,7 @@ public class AdminService {
     }
 
     @Transactional
+    @CacheEvict(value = "lookups_shifts", allEntries = true)
     public Shift updateShift(Long id, ShiftRequest req) {
         Shift shift = shiftRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy ca làm việc."));
@@ -102,6 +147,7 @@ public class AdminService {
     }
 
     @Transactional
+    @CacheEvict(value = "lookups_branches", allEntries = true)
     public Branch createBranch(BranchRequest req) {
         String name = req.name().trim();
         if (branchRepository.findByNameIgnoreCase(name).isPresent()) {
@@ -115,6 +161,7 @@ public class AdminService {
     }
 
     @Transactional
+    @CacheEvict(value = "lookups_branches", allEntries = true)
     public Branch updateBranch(Long id, BranchRequest req) {
         Branch branch = branchRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy chi nhánh."));

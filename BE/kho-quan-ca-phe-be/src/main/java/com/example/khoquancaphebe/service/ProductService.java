@@ -3,6 +3,8 @@ package com.example.khoquancaphebe.service;
 import com.example.khoquancaphebe.config.ApiException;
 import com.example.khoquancaphebe.dto.product.*;
 import com.example.khoquancaphebe.entity.*;
+import com.example.khoquancaphebe.repository.DailySalesLogRepository;
+import com.example.khoquancaphebe.repository.MenuItemRecipeRepository;
 import com.example.khoquancaphebe.repository.ProductRepository;
 import com.example.khoquancaphebe.repository.StockTransactionItemRepository;
 import com.example.khoquancaphebe.repository.StockTransactionRepository;
@@ -12,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.*;
@@ -23,6 +26,8 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final StockTransactionItemRepository transactionItemRepository;
     private final StockTransactionRepository transactionRepository;
+    private final MenuItemRecipeRepository menuItemRecipeRepository;
+    private final DailySalesLogRepository dailySalesLogRepository;
     private final AuditLogService auditLogService;
     private final AuthService authService;
 
@@ -189,6 +194,38 @@ public class ProductService {
     }
 
     @Transactional
+    public void deleteProduct(Long id) {
+        Product product = findById(id);
+        if (transactionItemRepository.existsByProductId(id)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Không thể xóa nguyên liệu [" + product.getCode() + "] vì đã phát sinh phiếu kho. Hãy tắt trạng thái kinh doanh thay thế."
+            );
+        }
+        if (menuItemRecipeRepository.existsByProductId(id)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Không thể xóa nguyên liệu [" + product.getCode() + "] vì đang nằm trong công thức món. Hãy gỡ khỏi công thức trước hoặc tắt trạng thái kinh doanh."
+            );
+        }
+
+        Map<String, Object> oldSnapshot = snapshotOf(product);
+        String productIdStr = String.valueOf(product.getId());
+        String productCode = product.getCode();
+        productRepository.delete(product);
+
+        auditLogService.log(
+                AuditEntityType.PRODUCT,
+                productIdStr,
+                AuditAction.CANCEL,
+                authService.getCurrentUserEntity(),
+                oldSnapshot,
+                null,
+                "Xóa nguyên liệu " + productCode
+        );
+    }
+
+    @Transactional
     public ProductImportResult importProducts(ProductImportRequest request) {
         int created = 0;
         int updated = 0;
@@ -332,54 +369,116 @@ public class ProductService {
         LocalDate prevStart = prevMonth.atDay(1);
         LocalDate prevEnd = prevMonth.atEndOfMonth();
 
-        Map<Long, BigDecimal> monthlyOutMap = sumByProduct(
-                transactionRepository.searchTransactions(
-                        monthStart, monthEnd, TransactionType.STOCK_OUT, null, null, null, TransactionStatus.POSTED
-                )
+        List<StockTransaction> stockOutUpToEnd = transactionRepository.searchTransactions(
+                null, monthEnd, TransactionType.STOCK_OUT, null, null, null, TransactionStatus.POSTED
         );
-        Map<Long, BigDecimal> prevMonthOutMap = sumByProduct(
-                transactionRepository.searchTransactions(
-                        prevStart, prevEnd, TransactionType.STOCK_OUT, null, null, null, TransactionStatus.POSTED
-                )
+        List<StockTransaction> wasteOutUpToEnd = transactionRepository.searchTransactions(
+                null, monthEnd, TransactionType.WASTE_OUT, null, null, null, TransactionStatus.POSTED
         );
-        Map<Long, BigDecimal> cumulativeOutMap = sumByProduct(
-                transactionRepository.searchTransactions(
-                        null, monthEnd, TransactionType.STOCK_OUT, null, null, null, TransactionStatus.POSTED
-                )
-        );
-        Map<Long, BigDecimal> monthlyWasteMap = sumByProduct(
-                transactionRepository.searchTransactions(
-                        monthStart, monthEnd, TransactionType.WASTE_OUT, null, null, null, TransactionStatus.POSTED
-                )
-        );
+        List<DailySalesLog> salesUpToEnd = dailySalesLogRepository.findUpToDate(monthEnd);
 
-        return productRepository.findByIsActiveTrueOrderByCodeAsc().stream()
-                .map(p -> new BarStockMonthlyResponse(
-                        p.getId(),
-                        p.getCode(),
-                        p.getName(),
-                        p.getUnit(),
-                        p.getBaseUnit(),
-                        p.getConversionRate(),
-                        p.getCurrentStock() != null ? p.getCurrentStock() : BigDecimal.ZERO,
-                        p.getBarStock() != null ? p.getBarStock() : BigDecimal.ZERO,
-                        monthlyOutMap.getOrDefault(p.getId(), BigDecimal.ZERO),
-                        prevMonthOutMap.getOrDefault(p.getId(), BigDecimal.ZERO),
-                        cumulativeOutMap.getOrDefault(p.getId(), BigDecimal.ZERO),
-                        monthlyWasteMap.getOrDefault(p.getId(), BigDecimal.ZERO)
-                ))
-                .toList();
-    }
+        Map<Long, List<MenuItemRecipe>> recipesByMenuItem = new HashMap<>();
+        for (MenuItemRecipe recipe : menuItemRecipeRepository.findAll()) {
+            recipesByMenuItem.computeIfAbsent(recipe.getMenuItem().getId(), k -> new ArrayList<>()).add(recipe);
+        }
 
-    private Map<Long, BigDecimal> sumByProduct(List<StockTransaction> txs) {
-        Map<Long, BigDecimal> map = new HashMap<>();
-        for (StockTransaction tx : txs) {
+        Map<Long, BigDecimal> openingInMap = new HashMap<>();
+        Map<Long, BigDecimal> monthlyInMap = new HashMap<>();
+        Map<Long, BigDecimal> prevMonthInMap = new HashMap<>();
+        Map<Long, BigDecimal> cumulativeInMap = new HashMap<>();
+
+        for (StockTransaction tx : stockOutUpToEnd) {
+            LocalDate d = tx.getTxDate();
             for (StockTransactionItem item : tx.getItems()) {
                 Long pid = item.getProduct().getId();
-                map.merge(pid, item.getQuantity(), BigDecimal::add);
+                BigDecimal qty = item.getQuantity();
+                cumulativeInMap.merge(pid, qty, BigDecimal::add);
+                if (d.isBefore(monthStart)) {
+                    openingInMap.merge(pid, qty, BigDecimal::add);
+                } else {
+                    monthlyInMap.merge(pid, qty, BigDecimal::add);
+                }
+                if (!d.isBefore(prevStart) && !d.isAfter(prevEnd)) {
+                    prevMonthInMap.merge(pid, qty, BigDecimal::add);
+                }
             }
         }
-        return map;
+
+        Map<Long, BigDecimal> openingWasteMap = new HashMap<>();
+        Map<Long, BigDecimal> monthlyWasteMap = new HashMap<>();
+        for (StockTransaction tx : wasteOutUpToEnd) {
+            LocalDate d = tx.getTxDate();
+            for (StockTransactionItem item : tx.getItems()) {
+                Long pid = item.getProduct().getId();
+                BigDecimal qty = item.getQuantity();
+                if (d.isBefore(monthStart)) {
+                    openingWasteMap.merge(pid, qty, BigDecimal::add);
+                } else {
+                    monthlyWasteMap.merge(pid, qty, BigDecimal::add);
+                }
+            }
+        }
+
+        Map<Long, BigDecimal> openingSoldBaseMap = new HashMap<>();
+        Map<Long, BigDecimal> monthlySoldBaseMap = new HashMap<>();
+        for (DailySalesLog log : salesUpToEnd) {
+            boolean beforeMonth = log.getSalesDate().isBefore(monthStart);
+            for (DailySalesItem item : log.getItems()) {
+                if (item.getSoldQty() == null || item.getSoldQty() <= 0) continue;
+                List<MenuItemRecipe> recipes = recipesByMenuItem.getOrDefault(item.getMenuItem().getId(), List.of());
+                for (MenuItemRecipe recipe : recipes) {
+                    Long pid = recipe.getProduct().getId();
+                    BigDecimal consumedBase = recipe.getQuantityPerUnit()
+                            .multiply(BigDecimal.valueOf(item.getSoldQty()));
+                    if (beforeMonth) {
+                        openingSoldBaseMap.merge(pid, consumedBase, BigDecimal::add);
+                    } else {
+                        monthlySoldBaseMap.merge(pid, consumedBase, BigDecimal::add);
+                    }
+                }
+            }
+        }
+
+        return productRepository.findByIsActiveTrueOrderByCodeAsc().stream()
+                .map(p -> {
+                    BigDecimal rate = p.getConversionRate() != null && p.getConversionRate().compareTo(BigDecimal.ZERO) > 0
+                            ? p.getConversionRate()
+                            : BigDecimal.ONE;
+
+                    BigDecimal openingIn = openingInMap.getOrDefault(p.getId(), BigDecimal.ZERO);
+                    BigDecimal openingWaste = openingWasteMap.getOrDefault(p.getId(), BigDecimal.ZERO);
+                    BigDecimal openingSoldBase = openingSoldBaseMap.getOrDefault(p.getId(), BigDecimal.ZERO);
+                    BigDecimal openingSoldWarehouse = openingSoldBase.divide(rate, 4, RoundingMode.HALF_UP);
+                    BigDecimal openingBarStock = openingIn.subtract(openingSoldWarehouse).subtract(openingWaste);
+
+                    BigDecimal monthlyIn = monthlyInMap.getOrDefault(p.getId(), BigDecimal.ZERO);
+                    BigDecimal monthlyWaste = monthlyWasteMap.getOrDefault(p.getId(), BigDecimal.ZERO);
+                    BigDecimal monthlySoldBase = monthlySoldBaseMap.getOrDefault(p.getId(), BigDecimal.ZERO);
+                    BigDecimal monthlySoldWarehouse = monthlySoldBase.divide(rate, 4, RoundingMode.HALF_UP);
+                    BigDecimal closingBarStock = openingBarStock
+                            .add(monthlyIn)
+                            .subtract(monthlySoldWarehouse)
+                            .subtract(monthlyWaste);
+
+                    return new BarStockMonthlyResponse(
+                            p.getId(),
+                            p.getCode(),
+                            p.getName(),
+                            p.getUnit(),
+                            p.getBaseUnit(),
+                            p.getConversionRate(),
+                            p.getCurrentStock() != null ? p.getCurrentStock() : BigDecimal.ZERO,
+                            p.getBarStock() != null ? p.getBarStock() : BigDecimal.ZERO,
+                            monthlyIn,
+                            prevMonthInMap.getOrDefault(p.getId(), BigDecimal.ZERO),
+                            cumulativeInMap.getOrDefault(p.getId(), BigDecimal.ZERO),
+                            monthlyWaste,
+                            openingBarStock,
+                            monthlySoldWarehouse,
+                            closingBarStock
+                    );
+                })
+                .toList();
     }
 
     private ProductResponse toResponse(Product p, StockTransactionItemRepository.ProductStockAggregate agg) {

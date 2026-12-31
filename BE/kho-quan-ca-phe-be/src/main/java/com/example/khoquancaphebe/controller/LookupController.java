@@ -5,6 +5,7 @@ import com.example.khoquancaphebe.repository.BranchRepository;
 import com.example.khoquancaphebe.repository.ShiftRepository;
 import com.example.khoquancaphebe.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -22,6 +23,7 @@ public class LookupController {
     private final UserRepository userRepository;
 
     @GetMapping("/shifts")
+    @Cacheable("lookups_shifts")
     public ResponseEntity<List<LookupOptionDto>> listActiveShifts() {
         return ResponseEntity.ok(
                 shiftRepository.findByIsActiveTrueOrderByIdAsc().stream()
@@ -31,6 +33,7 @@ public class LookupController {
     }
 
     @GetMapping("/branches")
+    @Cacheable("lookups_branches")
     public ResponseEntity<List<LookupOptionDto>> listActiveBranches() {
         return ResponseEntity.ok(
                 branchRepository.findByIsActiveTrueOrderByIdAsc().stream()
@@ -40,6 +43,7 @@ public class LookupController {
     }
 
     @GetMapping("/staff")
+    @Cacheable("lookups_staff")
     public ResponseEntity<List<LookupOptionDto>> listActiveStaff() {
         return ResponseEntity.ok(
                 userRepository.findAllByOrderByIdAsc().stream()

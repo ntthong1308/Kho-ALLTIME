@@ -1,16 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Download,
   Lock,
   Pencil,
   Plus,
   Search,
-  Upload,
+  Trash2,
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import type { Product, ProductImportResult, ProductImportRow } from '../types';
+import { useToast } from '../context/ToastContext';
+import type { Product } from '../types';
 import { formatNumber } from '../utils/format';
 
 interface ProductFormState {
@@ -41,6 +41,7 @@ const EMPTY_FORM: ProductFormState = {
 
 export const CatalogPage: React.FC = () => {
   const { user } = useAuth();
+  const { showSuccess, showError } = useToast();
   const isAdmin = user?.role === 'ADMIN';
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -55,14 +56,12 @@ export const CatalogPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const [showImportModal, setShowImportModal] = useState(false);
-  const [csvRows, setCsvRows] = useState<ProductImportRow[]>([]);
-  const [importResult, setImportResult] = useState<ProductImportResult | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const fetchProducts = useCallback(async () => {
-    setLoading(true);
+  const fetchProducts = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await apiRequest<Product[]>('/products');
@@ -70,7 +69,7 @@ export const CatalogPage: React.FC = () => {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể tải danh mục nguyên liệu.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -144,7 +143,7 @@ export const CatalogPage: React.FC = () => {
         });
       }
       setShowFormModal(false);
-      await fetchProducts();
+      await fetchProducts(true);
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : 'Không thể lưu nguyên liệu.');
     } finally {
@@ -156,93 +155,51 @@ export const CatalogPage: React.FC = () => {
     if (!isAdmin) return;
     try {
       await apiRequest<Product>(`/products/${p.id}/toggle-active`, { method: 'PATCH' });
-      await fetchProducts();
+      await fetchProducts(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể đổi trạng thái.');
     }
   };
 
-  const downloadCsvTemplate = () => {
-    const header = 'code,name,unit,base_unit,conversion_rate,allowable_variance,variance_unit,min_stock,current_stock';
-    const sample = 'AT78,TRÀ ĐEN LÁ ĐẶC BIỆT,Gói,Gram,500,50,Gram,4,10';
-    const csv = '\uFEFF' + header + '\n' + sample + '\n';
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'mau-danh-muc-nguyen-lieu.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+  const openDeleteModal = (p: Product) => {
+    if (!isAdmin) return;
+    setDeletingProduct(p);
+    setDeleteError(null);
   };
 
-  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    setImportError(null);
-    setImportResult(null);
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    const lines = text
-      .replace(/^\uFEFF/, '')
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length < 2) {
-      setImportError('File CSV cần có dòng tiêu đề và ít nhất 1 dòng dữ liệu.');
-      return;
-    }
-
-    const parsed: ProductImportRow[] = [];
-    for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-      if (cols.length < 3) continue;
-      parsed.push({
-        code: cols[0] || '',
-        name: cols[1] || '',
-        unit: cols[2] || '',
-        baseUnit: cols[3] || null,
-        conversionRate: Number(cols[4]) || 1,
-        allowableVariance: Number(cols[5]) || 0,
-        varianceUnit: cols[6] || cols[3] || null,
-        minStock: Number(cols[7]) || 0,
-        currentStock: Number(cols[8]) || 0,
-        isActive: true,
-      });
-    }
-    setCsvRows(parsed);
-  };
-
-  const handleImportSubmit = async () => {
-    if (csvRows.length === 0) return;
-    setImporting(true);
-    setImportError(null);
+  const handleConfirmDelete = async () => {
+    if (!deletingProduct || !isAdmin) return;
+    setDeleting(true);
+    setDeleteError(null);
     try {
-      const res = await apiRequest<ProductImportResult>('/products/import', {
-        method: 'POST',
-        body: JSON.stringify({ rows: csvRows }),
-      });
-      setImportResult(res);
-      await fetchProducts();
+      await apiRequest<void>(`/products/${deletingProduct.id}`, { method: 'DELETE' });
+      const deletedLabel = `[${deletingProduct.code}] ${deletingProduct.name}`;
+      setDeletingProduct(null);
+      showSuccess(`Đã xóa nguyên liệu ${deletedLabel}.`);
+      await fetchProducts(true);
     } catch (err) {
-      setImportError(err instanceof ApiError ? err.message : 'Lỗi import CSV.');
+      const msg = err instanceof ApiError ? err.message : 'Không thể xóa nguyên liệu.';
+      setDeleteError(msg);
+      showError(msg);
     } finally {
-      setImporting(false);
+      setDeleting(false);
     }
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 lg:flex lg:flex-col lg:h-full lg:min-h-0 lg:space-y-4">
       {!isAdmin && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-amber-900">
           <Lock className="w-4 h-4 shrink-0 text-amber-700" />
           <span>
             Bạn đang đăng nhập với quyền <strong>STAFF</strong>: chỉ có thể xem danh mục. Chỉ tài khoản{' '}
-            <strong>ADMIN</strong> mới được thêm, sửa, bật/tắt kinh doanh hoặc import CSV.
+            <strong>ADMIN</strong> mới được thêm, sửa, xóa hoặc bật/tắt kinh doanh.
           </span>
         </div>
       )}
 
       {/* Top Search & Action Bar (Hình 4) */}
-      <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <div className="relative flex-1 sm:w-72">
             <Search className="w-4 h-4 text-[#8D6E63] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -266,18 +223,6 @@ export const CatalogPage: React.FC = () => {
         {isAdmin && (
           <div className="flex items-center gap-2">
             <button
-              onClick={() => {
-                setCsvRows([]);
-                setImportResult(null);
-                setImportError(null);
-                setShowImportModal(true);
-              }}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#DDD3CC] bg-white hover:bg-[#FAF6F2] text-xs font-semibold text-[#4E342E] cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Import dữ liệu đầu kỳ (CSV)</span>
-            </button>
-            <button
               onClick={openCreateModal}
               className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#4E342E] hover:bg-[#3E2723] text-white text-xs font-semibold shadow-sm cursor-pointer"
             >
@@ -295,10 +240,10 @@ export const CatalogPage: React.FC = () => {
       )}
 
       {/* Catalog Table (Hình 4) */}
-      <div className="bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+        <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-xs text-[#795548]">
+            <thead className="sticky top-0 z-10 bg-[#FAF6F2] border-b border-[#EAE2DC] text-xs text-[#795548]">
               <tr>
                 <th className="px-4 py-3 font-semibold">Mã hàng</th>
                 <th className="px-4 py-3 font-semibold">Tên nguyên liệu</th>
@@ -306,7 +251,7 @@ export const CatalogPage: React.FC = () => {
                 <th className="px-4 py-3 font-semibold">Quy đổi cơ bản</th>
                 <th className="px-4 py-3 font-semibold text-right">Định mức tối thiểu</th>
                 <th className="px-4 py-3 font-semibold text-center">Trạng thái kinh doanh</th>
-                {isAdmin && <th className="px-4 py-3 font-semibold text-center">Chỉnh sửa</th>}
+                {isAdmin && <th className="px-4 py-3 font-semibold text-center">Thao tác</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F2ECE8]">
@@ -353,13 +298,24 @@ export const CatalogPage: React.FC = () => {
                     </td>
                     {isAdmin && (
                       <td className="px-4 py-3.5 text-center">
-                        <button
-                          onClick={() => openEditModal(p)}
-                          title="Chỉnh sửa nguyên liệu"
-                          className="p-1.5 rounded-lg hover:bg-[#FAF6F2] text-[#4E342E] cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
+                        <div className="inline-flex items-center justify-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(p)}
+                            title="Chỉnh sửa nguyên liệu"
+                            className="p-1.5 rounded-lg hover:bg-[#FAF6F2] text-[#4E342E] cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openDeleteModal(p)}
+                            title="Xóa nguyên liệu"
+                            className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -535,14 +491,15 @@ export const CatalogPage: React.FC = () => {
         </div>
       )}
 
-      {/* CSV Import Modal */}
-      {showImportModal && (
+      {/* Delete Confirmation Modal (ADMIN only) */}
+      {isAdmin && deletingProduct && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-xl w-full max-w-2xl">
+          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-xl w-full max-w-md">
             <div className="px-6 py-4 border-b border-[#EAE2DC] flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#2D1E1B]">Import dữ liệu đầu kỳ (CSV)</h2>
+              <h2 className="text-base font-bold text-[#2D1E1B]">Xác nhận xóa nguyên liệu</h2>
               <button
-                onClick={() => setShowImportModal(false)}
+                type="button"
+                onClick={() => setDeletingProduct(null)}
                 className="p-1.5 rounded-lg hover:bg-[#FAF6F2] text-[#795548] cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -550,66 +507,39 @@ export const CatalogPage: React.FC = () => {
             </div>
 
             <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between bg-[#FAF6F2] border border-[#EAE2DC] rounded-xl p-3.5">
-                <span className="text-xs text-[#5D4037]">
-                  Cột CSV: <code className="font-mono">code,name,unit,base_unit,conversion_rate,allowable_variance,variance_unit,min_stock,current_stock</code>
-                </span>
+              <p className="text-sm text-[#4E342E]">
+                Bạn có chắc muốn xóa nguyên liệu{' '}
+                <strong>
+                  [{deletingProduct.code}] {deletingProduct.name}
+                </strong>{' '}
+                khỏi danh mục không?
+              </p>
+              <p className="text-xs text-[#8D6E63]">
+                Lưu ý: Chỉ xóa được nguyên liệu chưa từng phát sinh phiếu kho và chưa gắn vào công thức món. Nếu đã có lịch sử, hãy tắt trạng thái kinh doanh thay thế.
+              </p>
+
+              {deleteError && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  {deleteError}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={downloadCsvTemplate}
-                  className="flex items-center gap-1 text-xs font-semibold text-[#4E342E] hover:underline shrink-0 ml-3 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Tải file mẫu</span>
-                </button>
-              </div>
-
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                onChange={handleCsvFileChange}
-                className="block w-full text-sm text-[#5D4037] file:mr-3 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#4E342E] file:text-white hover:file:bg-[#3E2723] cursor-pointer"
-              />
-
-              {importError && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
-                  {importError}
-                </div>
-              )}
-
-              {csvRows.length > 0 && (
-                <div className="text-xs text-[#4E342E] bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
-                  Đã đọc được <strong>{csvRows.length}</strong> dòng nguyên liệu từ file CSV.
-                </div>
-              )}
-
-              {importResult && (
-                <div className="p-3.5 rounded-xl bg-[#EAF6EE] text-[#1E7E45] text-xs space-y-1">
-                  <div>
-                    Hoàn tất: Thêm mới <strong>{importResult.createdCount}</strong>, cập nhật{' '}
-                    <strong>{importResult.updatedCount}</strong> nguyên liệu.
-                  </div>
-                  {importResult.errors.length > 0 && (
-                    <div className="text-red-700">{importResult.errors.join(' | ')}</div>
-                  )}
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowImportModal(false)}
+                  onClick={() => setDeletingProduct(null)}
+                  disabled={deleting}
                   className="px-4 py-2 rounded-full border border-[#DDD3CC] text-xs font-semibold text-[#5D4037] cursor-pointer"
                 >
-                  Đóng
+                  Hủy
                 </button>
                 <button
                   type="button"
-                  disabled={csvRows.length === 0 || importing}
-                  onClick={handleImportSubmit}
-                  className="px-5 py-2 rounded-full bg-[#4E342E] hover:bg-[#3E2723] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  onClick={handleConfirmDelete}
+                  disabled={deleting}
+                  className="px-5 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                 >
-                  {importing ? 'Đang import...' : 'Xác nhận Import'}
+                  {deleting ? 'Đang xóa...' : 'Xác nhận xóa'}
                 </button>
               </div>
             </div>

@@ -2,10 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Boxes,
   CheckCircle2,
-  ClipboardCopy,
-  Download,
   Search,
-  ShoppingCart,
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
@@ -35,10 +32,6 @@ export const InventoryPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | StockStatus>('ALL');
-
-  const [showOrderModal, setShowOrderModal] = useState(false);
-  const [orderQuantities, setOrderQuantities] = useState<Record<number, number>>({});
-  const [copiedNotice, setCopiedNotice] = useState(false);
 
   const [stockCardProduct, setStockCardProduct] = useState<Product | null>(null);
   const [stockCardEntries, setStockCardEntries] = useState<StockCardEntry[]>([]);
@@ -79,27 +72,6 @@ export const InventoryPage: React.FC = () => {
     });
   }, [products, search, statusFilter]);
 
-  const orderSuggestionItems = useMemo(() => {
-    return products
-      .filter((p) => p.stockStatus === 'OUT_OF_STOCK' || p.stockStatus === 'LOW_STOCK')
-      .sort((a, b) => {
-        if (a.stockStatus !== b.stockStatus) {
-          return a.stockStatus === 'OUT_OF_STOCK' ? -1 : 1;
-        }
-        return a.currentStock - b.currentStock;
-      });
-  }, [products]);
-
-  const openOrderModal = () => {
-    const initial: Record<number, number> = {};
-    for (const item of orderSuggestionItems) {
-      initial[item.id] = item.suggestedOrderQty;
-    }
-    setOrderQuantities(initial);
-    setCopiedNotice(false);
-    setShowOrderModal(true);
-  };
-
   const openStockCard = async (product: Product) => {
     setStockCardProduct(product);
     setStockCardEntries([]);
@@ -114,45 +86,10 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
-  const handleCopyOrder = async () => {
-    const lines = orderSuggestionItems
-      .filter((p) => (orderQuantities[p.id] ?? p.suggestedOrderQty) > 0)
-      .map(
-        (p, i) =>
-          `${i + 1}. [${p.code}] ${p.name}: ${formatNumber(orderQuantities[p.id] ?? p.suggestedOrderQty)} ${p.unit}`
-      );
-    const text = `ĐƠN ĐẶT HÀNG NGUYÊN LIỆU\n${lines.join('\n')}`;
-    await navigator.clipboard.writeText(text);
-    setCopiedNotice(true);
-    setTimeout(() => setCopiedNotice(false), 2500);
-  };
-
-  const exportInventoryCsv = () => {
-    const headers = ['Ma hang', 'Ten nguyen lieu', 'DVT', 'Tong nhap', 'Tong xuat', 'Ton hien tai', 'Ton toi thieu', 'Trang thai'];
-    const rows = filteredProducts.map((p) => [
-      p.code,
-      `"${p.name.replace(/"/g, '""')}"`,
-      p.unit,
-      p.totalIn,
-      p.totalOut,
-      p.currentStock,
-      p.minStock,
-      STATUS_BADGE[p.stockStatus].label,
-    ]);
-    const csv = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ton-kho-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 lg:flex lg:flex-col lg:h-full lg:min-h-0 lg:space-y-4">
       {/* 4 KPI Cards (Hình 3) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
         <div className="bg-white rounded-2xl border border-[#EAE2DC] p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-[#8D6E63]">Tổng mặt hàng</span>
@@ -191,7 +128,7 @@ export const InventoryPage: React.FC = () => {
       </div>
 
       {/* Search + Filter Pills + Action Buttons (Hình 3) */}
-      <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 shrink-0">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 flex-1 min-w-0">
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-[#8D6E63] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -227,24 +164,6 @@ export const InventoryPage: React.FC = () => {
             ))}
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={openOrderModal}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#DDD3CC] bg-white hover:bg-[#FAF6F2] text-xs font-semibold text-[#4E342E] whitespace-nowrap cursor-pointer"
-          >
-            <ShoppingCart className="w-3.5 h-3.5" />
-            <span>Gợi ý đặt hàng ({orderSuggestionItems.length} món)</span>
-          </button>
-
-          <button
-            onClick={exportInventoryCsv}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#DDD3CC] bg-white hover:bg-[#FAF6F2] text-xs font-semibold text-[#4E342E] whitespace-nowrap cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Xuất Excel</span>
-          </button>
-        </div>
       </div>
 
       {error && (
@@ -254,10 +173,10 @@ export const InventoryPage: React.FC = () => {
       )}
 
       {/* Inventory Table (Hình 3) */}
-      <div className="bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+        <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
           <table className="w-full text-sm text-left min-w-[780px]">
-            <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] text-xs whitespace-nowrap">
+            <thead className="sticky top-0 z-10 bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] text-xs whitespace-nowrap">
               <tr>
                 <th className="px-4 py-3 font-semibold">Mã hàng</th>
                 <th className="px-4 py-3 font-semibold">Tên nguyên liệu</th>
@@ -299,7 +218,7 @@ export const InventoryPage: React.FC = () => {
                       <td className="px-4 py-3.5 text-right tabular-nums text-[#5D4037]">
                         {formatNumber(p.totalOut)}
                       </td>
-                      <td className="px-4 py-3.5 text-right tabular-nums font-bold text-[#2D1E1B]">
+                      <td className="px-4 py-3.5 text-right tabular-nums text-base sm:text-lg font-extrabold text-[#2D1E1B]">
                         {formatNumber(p.currentStock)}
                       </td>
                       <td className="px-4 py-3.5 text-right tabular-nums text-[#795548]">
@@ -326,100 +245,6 @@ export const InventoryPage: React.FC = () => {
           </table>
         </div>
       </div>
-
-      {/* Order Suggestion Modal */}
-      {showOrderModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-[#EAE2DC] flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-bold text-[#2D1E1B]">Gợi ý đặt hàng nguyên liệu</h2>
-                <p className="text-xs text-[#8D6E63]">
-                  Các nguyên liệu đang Sắp hết hoặc Hết hàng (chỉnh số lượng đặt trước khi sao chép)
-                </p>
-              </div>
-              <button
-                onClick={() => setShowOrderModal(false)}
-                className="p-1.5 rounded-lg hover:bg-[#FAF6F2] text-[#795548] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-6 overflow-y-auto overflow-x-auto flex-1">
-              {orderSuggestionItems.length === 0 ? (
-                <div className="py-10 text-center text-[#5D4037]">
-                  Tất cả nguyên liệu đang ở mức tồn kho an toàn.
-                </div>
-              ) : (
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-xs text-[#795548]">
-                    <tr>
-                      <th className="px-3 py-2.5">Mã</th>
-                      <th className="px-3 py-2.5">Tên nguyên liệu</th>
-                      <th className="px-3 py-2.5 text-right">Tồn / Tối thiểu</th>
-                      <th className="px-3 py-2.5 text-center">Trạng thái</th>
-                      <th className="px-3 py-2.5 text-right">SL đề xuất đặt</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#F2ECE8]">
-                    {orderSuggestionItems.map((p) => {
-                      const badge = STATUS_BADGE[p.stockStatus];
-                      return (
-                        <tr key={p.id}>
-                          <td className="px-3 py-2.5 font-mono text-xs text-[#795548]">{p.code}</td>
-                          <td className="px-3 py-2.5 font-semibold">{p.name}</td>
-                          <td className="px-3 py-2.5 text-right tabular-nums text-[#5D4037]">
-                            <strong>{formatNumber(p.currentStock)}</strong> / {formatNumber(p.minStock)} {p.unit}
-                          </td>
-                          <td className="px-3 py-2.5 text-center">
-                            <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${badge.className}`}>
-                              {badge.label}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <input
-                                type="number"
-                                min={0}
-                                step="0.5"
-                                value={orderQuantities[p.id] ?? p.suggestedOrderQty}
-                                onChange={(e) =>
-                                  setOrderQuantities((prev) => ({
-                                    ...prev,
-                                    [p.id]: Number(e.target.value),
-                                  }))
-                                }
-                                className="w-20 px-2 py-1 rounded-lg border border-[#DDD3CC] text-right font-semibold text-[#4E342E]"
-                              />
-                              <span className="text-xs text-[#795548] w-10 text-left">{p.unit}</span>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-
-            <div className="px-4 sm:px-6 py-4 border-t border-[#EAE2DC] bg-[#FAF8F6] flex flex-wrap items-center justify-between gap-3 rounded-b-2xl">
-              <div className="text-xs text-[#1E7E45] font-medium">
-                {copiedNotice ? 'Đã sao chép đơn đặt hàng vào clipboard!' : ''}
-              </div>
-              {orderSuggestionItems.length > 0 && (
-                <button
-                  onClick={handleCopyOrder}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#4E342E] hover:bg-[#3E2723] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <ClipboardCopy className="w-3.5 h-3.5" />
-                  <span>Sao chép đơn đặt hàng</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Stock Card Modal */}
       {stockCardProduct && (

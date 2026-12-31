@@ -10,6 +10,7 @@ import java.util.List;
 
 public interface StockTransactionItemRepository extends JpaRepository<StockTransactionItem, Long> {
     List<StockTransactionItem> findByTransactionId(Long transactionId);
+    boolean existsByProductId(Long productId);
 
     interface ProductStockAggregate {
         Long getProductId();
@@ -20,10 +21,7 @@ public interface StockTransactionItemRepository extends JpaRepository<StockTrans
     @Query("""
             SELECT i.product.id AS productId,
                    COALESCE(SUM(CASE WHEN t.type = com.example.khoquancaphebe.entity.TransactionType.STOCK_IN THEN i.quantity ELSE 0 END), 0) AS totalIn,
-                   COALESCE(SUM(CASE WHEN t.type IN (
-                       com.example.khoquancaphebe.entity.TransactionType.STOCK_OUT,
-                       com.example.khoquancaphebe.entity.TransactionType.WASTE_OUT
-                   ) THEN i.quantity ELSE 0 END), 0) AS totalOut
+                   COALESCE(SUM(CASE WHEN t.type = com.example.khoquancaphebe.entity.TransactionType.STOCK_OUT THEN i.quantity ELSE 0 END), 0) AS totalOut
             FROM StockTransactionItem i
             JOIN i.transaction t
             WHERE t.status = com.example.khoquancaphebe.entity.TransactionStatus.POSTED

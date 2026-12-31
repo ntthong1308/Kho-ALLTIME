@@ -7,4 +7,5 @@ import java.util.List;
 
 public interface MenuItemRecipeRepository extends JpaRepository<MenuItemRecipe, Long> {
     List<MenuItemRecipe> findByMenuItemId(Long menuItemId);
+    boolean existsByProductId(Long productId);
 }

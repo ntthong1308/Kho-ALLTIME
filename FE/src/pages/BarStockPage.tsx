@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Boxes, Calendar, CheckCircle2, CupSoda, Pencil, Search, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
 import { CardsSkeleton, TableRowsSkeleton } from '../components/Skeleton';
+import { VietnameseMonthInput } from '../components/VietnameseDateInputs';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import type { BarStockMonthlyItem, Product } from '../types';
@@ -23,11 +24,12 @@ export const BarStockPage: React.FC = () => {
 
   // Adjust modal
   const [editingItem, setEditingItem] = useState<BarStockMonthlyItem | null>(null);
+  const [adjustUnit, setAdjustUnit] = useState<'BASE' | 'WAREHOUSE'>('WAREHOUSE');
   const [newBarStock, setNewBarStock] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const fetchItems = useCallback(async () => {
-    setLoading(true);
+  const fetchItems = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await apiRequest<BarStockMonthlyItem[]>(
@@ -37,7 +39,7 @@ export const BarStockPage: React.FC = () => {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể tải dữ liệu kho pha chế.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedMonth]);
 
@@ -69,9 +71,42 @@ export const BarStockPage: React.FC = () => {
   };
 
   const openAdjustModal = (p: BarStockMonthlyItem) => {
+    const hasBase = Boolean(p.baseUnit && p.conversionRate > 1);
+    const defaultUnit: 'BASE' | 'WAREHOUSE' = hasBase ? 'BASE' : 'WAREHOUSE';
     setEditingItem(p);
-    setNewBarStock(String(p.barStock ?? 0));
+    setAdjustUnit(defaultUnit);
+    const curWarehouse = p.barStock ?? 0;
+    const initVal =
+      defaultUnit === 'BASE'
+        ? Math.round(curWarehouse * (p.conversionRate || 1) * 1000) / 1000
+        : curWarehouse;
+    setNewBarStock(String(initVal));
   };
+
+  const handleAdjustUnitChange = (nextUnit: 'BASE' | 'WAREHOUSE') => {
+    if (!editingItem || nextUnit === adjustUnit) return;
+    const rate = editingItem.conversionRate > 0 ? editingItem.conversionRate : 1;
+    const currentNum = Number(newBarStock);
+    if (!Number.isNaN(currentNum) && currentNum >= 0) {
+      const converted =
+        nextUnit === 'BASE'
+          ? Math.round(currentNum * rate * 1000) / 1000
+          : Math.round((currentNum / rate) * 1000) / 1000;
+      setNewBarStock(String(converted));
+    }
+    setAdjustUnit(nextUnit);
+  };
+
+  const computedAdjustWarehouseQty = useMemo(() => {
+    if (!editingItem) return 0;
+    const num = Number(newBarStock);
+    if (Number.isNaN(num) || num < 0) return 0;
+    if (adjustUnit === 'BASE') {
+      const rate = editingItem.conversionRate > 0 ? editingItem.conversionRate : 1;
+      return Math.round((num / rate) * 1000) / 1000;
+    }
+    return Math.round(num * 1000) / 1000;
+  }, [editingItem, newBarStock, adjustUnit]);
 
   const handleSaveAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,11 +116,11 @@ export const BarStockPage: React.FC = () => {
     try {
       await apiRequest<Product>(`/products/${editingItem.id}/bar-stock`, {
         method: 'PATCH',
-        body: JSON.stringify({ barStock: Number(newBarStock) }),
+        body: JSON.stringify({ barStock: computedAdjustWarehouseQty }),
       });
       setEditingItem(null);
       showSuccess(`Đã cập nhật tồn pha chế cho ${editingItem.code}`);
-      await fetchItems();
+      await fetchItems(true);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Không thể cập nhật tồn kho pha chế.';
       setError(msg);
@@ -96,9 +131,9 @@ export const BarStockPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 lg:flex lg:flex-col lg:h-full lg:min-h-0 lg:space-y-4">
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 shrink-0">
         <div className="bg-white rounded-2xl border border-[#EAE2DC] p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-[#8D6E63]">Tổng mặt hàng</span>
@@ -125,18 +160,16 @@ export const BarStockPage: React.FC = () => {
       </div>
 
       {/* Info Strip */}
-      <div className="bg-[#F3ECE6] border border-[#E6DDD8] rounded-xl px-4 py-2.5 text-xs text-[#4E342E]">
-        Khi lập phiếu <strong>Xuất kho</strong>, nguyên liệu tự động chuyển từ <strong>Kho tổng</strong> sang{' '}
-        <strong>Kho pha chế</strong>. Chọn tháng để xem số lượng <strong>xuất riêng trong tháng</strong>,{' '}
-        <strong>so sánh với tháng trước</strong> và <strong>cộng dồn đến cuối tháng</strong>.
+      <div className="bg-[#F3ECE6] border border-[#E6DDD8] rounded-xl px-4 py-2.5 text-xs text-[#4E342E] shrink-0">
+        Công thức theo tháng: <strong>Tồn cuối tháng = Tồn đầu tháng (tồn cuối tháng trước cộng dồn) + Nhập từ Kho tổng − Tiêu thụ theo món bán − Xuất hủy</strong>. Số tồn cuối tháng sẽ tự động cộng dồn sang tháng sau.
       </div>
 
       {/* Filter & Search Bar */}
       <form
         onSubmit={handleSearchSubmit}
-        className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-wrap items-center justify-between gap-3"
+        className="bg-white rounded-2xl border border-[#EAE2DC] p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0"
       >
-        <div className="relative w-full sm:w-80">
+        <div className="relative flex-1 sm:max-w-sm">
           <Search className="w-4 h-4 text-[#8D6E63] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -147,14 +180,14 @@ export const BarStockPage: React.FC = () => {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Calendar className="w-4 h-4 text-[#795548]" />
-          <span className="text-xs font-semibold text-[#4E342E]">Tháng kiểm tra:</span>
-          <input
-            type="month"
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex items-center gap-1.5">
+            <Calendar className="w-4 h-4 text-[#795548]" />
+            <span className="text-xs font-semibold text-[#4E342E] whitespace-nowrap">Tháng kiểm tra:</span>
+          </div>
+          <VietnameseMonthInput
             value={monthInput}
-            onChange={(e) => setMonthInput(e.target.value)}
-            className="px-3.5 py-1.5 rounded-full border border-[#DDD3CC] text-xs font-semibold text-[#2D1E1B] bg-white focus:outline-none focus:border-[#4E342E]"
+            onChange={setMonthInput}
           />
           <button
             type="submit"
@@ -184,10 +217,13 @@ export const BarStockPage: React.FC = () => {
           filtered.map((p) => {
             const baseUnit = p.baseUnit || p.unit;
             const rate = p.conversionRate || 1;
+            const opening = p.openingBarStock ?? 0;
             const monthly = p.monthlyInFromMain ?? 0;
             const prevMonthly = p.prevMonthInFromMain ?? 0;
             const diff = monthly - prevMonthly;
-            const cumulative = p.cumulativeUpToMonthEnd ?? 0;
+            const sold = p.monthlySoldConsumed ?? 0;
+            const waste = p.monthlyWaste ?? 0;
+            const closing = p.closingBarStock ?? 0;
             const bar = p.barStock ?? 0;
 
             return (
@@ -216,7 +252,14 @@ export const BarStockPage: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2 text-xs bg-[#FAF8F6] rounded-xl p-3 border border-[#EFE8E3]">
                   <div>
-                    <div className="text-[#8D6E63]">Xuất {monthDisplay}</div>
+                    <div className="text-[#8D6E63]">Tồn đầu {monthDisplay}</div>
+                    <div className="font-semibold text-[#2D1E1B]">
+                      {formatNumber(opening, 2)} {p.unit}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-[#8D6E63]">Nhập {monthDisplay}</div>
                     <div className="font-bold text-[#4E342E]">
                       {formatNumber(monthly)} {p.unit}
                     </div>
@@ -231,19 +274,31 @@ export const BarStockPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <div className="text-[#8D6E63]">Cộng dồn cuối {monthDisplay}</div>
-                    <div className="font-semibold text-[#2D1E1B]">
-                      {formatNumber(cumulative)} {p.unit}
+                    <div className="text-[#8D6E63]">Bán / Hủy {monthDisplay}</div>
+                    <div className="font-semibold text-[#C62828]">
+                      -{formatNumber(sold, 2)} {p.unit}
+                    </div>
+                    {waste > 0 && (
+                      <div className="text-[11px] text-[#8D6E63]">
+                        Hủy: -{formatNumber(waste, 2)} {p.unit}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="text-[#8D6E63]">Tồn cuối {monthDisplay}</div>
+                    <div className="font-bold text-[#2D1E1B]">
+                      {formatNumber(closing, 2)} {p.unit}
                     </div>
                     <div className="text-[11px] text-[#8D6E63]">
-                      ({formatNumber(cumulative * rate, 2)} {baseUnit})
+                      ({formatNumber(closing * rate, 2)} {baseUnit})
                     </div>
                   </div>
 
                   <div>
                     <div className="text-[#8D6E63]">Tồn pha chế hiện tại</div>
                     <div className="font-bold text-[#2D1E1B]">
-                      {formatNumber(bar)} {p.unit}
+                      {formatNumber(bar, 2)} {p.unit}
                     </div>
                     <div className="text-[11px] text-[#8D6E63]">
                       ({formatNumber(bar * rate, 2)} {baseUnit})
@@ -264,27 +319,28 @@ export const BarStockPage: React.FC = () => {
       </div>
 
       {/* Desktop/Tablet Table */}
-      <div className="hidden md:block bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="hidden md:block bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+        <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
           <table className="w-full text-sm text-left min-w-[820px]">
-            <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] text-xs whitespace-nowrap">
+            <thead className="sticky top-0 z-10 bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] text-xs whitespace-nowrap">
               <tr>
                 <th className="px-4 py-3 font-semibold">Mã hàng</th>
                 <th className="px-4 py-3 font-semibold">Tên nguyên liệu</th>
-                <th className="px-4 py-3 font-semibold">ĐVT kho</th>
                 <th className="px-4 py-3 font-semibold text-right">Tồn kho tổng</th>
-                <th className="px-4 py-3 font-semibold text-right">Xuất trong {monthDisplay}</th>
-                <th className="px-4 py-3 font-semibold text-right">Cộng dồn đến cuối {monthDisplay}</th>
-                <th className="px-4 py-3 font-semibold text-right">Tồn pha chế hiện tại</th>
+                <th className="px-4 py-3 font-semibold text-right">Tồn đầu {monthDisplay}</th>
+                <th className="px-4 py-3 font-semibold text-right">Nhập {monthDisplay}</th>
+                <th className="px-4 py-3 font-semibold text-right">Bán / Hủy {monthDisplay}</th>
+                <th className="px-4 py-3 font-semibold text-right">Tồn cuối {monthDisplay}</th>
+                <th className="px-4 py-3 font-semibold text-right">Tồn thực tế</th>
                 {isAdmin && <th className="px-4 py-3 font-semibold text-center">Điều chỉnh</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F2ECE8]">
               {loading ? (
-                <TableRowsSkeleton cols={isAdmin ? 8 : 7} rows={6} />
+                <TableRowsSkeleton cols={isAdmin ? 9 : 8} rows={6} />
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin ? 8 : 7} className="px-4 py-10 text-center text-[#8D6E63]">
+                  <td colSpan={isAdmin ? 9 : 8} className="px-4 py-10 text-center text-[#8D6E63]">
                     Không tìm thấy nguyên liệu phù hợp.
                   </td>
                 </tr>
@@ -292,19 +348,29 @@ export const BarStockPage: React.FC = () => {
                 filtered.map((p) => {
                   const baseUnit = p.baseUnit || p.unit;
                   const rate = p.conversionRate || 1;
+                  const opening = p.openingBarStock ?? 0;
                   const monthly = p.monthlyInFromMain ?? 0;
                   const prevMonthly = p.prevMonthInFromMain ?? 0;
                   const diff = monthly - prevMonthly;
-                  const cumulative = p.cumulativeUpToMonthEnd ?? 0;
+                  const sold = p.monthlySoldConsumed ?? 0;
+                  const waste = p.monthlyWaste ?? 0;
+                  const closing = p.closingBarStock ?? 0;
                   const bar = p.barStock ?? 0;
 
                   return (
                     <tr key={p.id} className="hover:bg-[#FAF8F6] transition-colors">
                       <td className="px-4 py-3.5 text-xs font-mono text-[#795548]">{p.code}</td>
                       <td className="px-4 py-3.5 font-semibold text-[#2D1E1B]">{p.name}</td>
-                      <td className="px-4 py-3.5 text-[#5D4037]">{p.unit}</td>
                       <td className="px-4 py-3.5 text-right tabular-nums text-[#795548]">
                         {formatNumber(p.currentStock)} {p.unit}
+                      </td>
+                      <td className="px-4 py-3.5 text-right tabular-nums">
+                        <div className="font-semibold text-[#2D1E1B]">
+                          {formatNumber(opening, 2)} {p.unit}
+                        </div>
+                        <div className="text-[11px] text-[#8D6E63]">
+                          ({formatNumber(opening * rate, 2)} {baseUnit})
+                        </div>
                       </td>
                       <td className="px-4 py-3.5 text-right tabular-nums">
                         <div className="font-bold text-[#4E342E]">
@@ -325,16 +391,25 @@ export const BarStockPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-right tabular-nums">
-                        <div className="font-semibold text-[#2D1E1B]">
-                          {formatNumber(cumulative)} {p.unit}
+                        <div className="font-semibold text-[#C62828]">
+                          -{formatNumber(sold, 2)} {p.unit}
                         </div>
                         <div className="text-[11px] text-[#8D6E63]">
-                          ({formatNumber(cumulative * rate, 2)} {baseUnit})
+                          ({formatNumber(sold * rate, 2)} {baseUnit})
+                          {waste > 0 && ` • Hủy: -${formatNumber(waste, 2)}`}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right tabular-nums">
+                        <div className={`font-bold ${closing < 0 ? 'text-[#C62828]' : 'text-[#1E7E45]'}`}>
+                          {formatNumber(closing, 2)} {p.unit}
+                        </div>
+                        <div className="text-[11px] text-[#8D6E63]">
+                          ({formatNumber(closing * rate, 2)} {baseUnit})
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-right tabular-nums">
                         <div className="font-bold text-[#2D1E1B]">
-                          {formatNumber(bar)} {p.unit}
+                          {formatNumber(bar, 2)} {p.unit}
                         </div>
                         <div className="text-[11px] text-[#8D6E63]">
                           ({formatNumber(bar * rate, 2)} {baseUnit})
@@ -381,9 +456,40 @@ export const BarStockPage: React.FC = () => {
               <div className="text-xs text-[#5D4037]">
                 Nguyên liệu: <strong>{editingItem.name}</strong>
               </div>
+              {editingItem.baseUnit && editingItem.conversionRate > 1 && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#4E342E] mb-1">
+                    Đơn vị điều chỉnh
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 bg-[#FAF6F2] p-1 rounded-xl border border-[#E6DDD8]">
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustUnitChange('BASE')}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                        adjustUnit === 'BASE' ? 'bg-[#4E342E] text-white' : 'text-[#5D4037]'
+                      }`}
+                    >
+                      {editingItem.baseUnit}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustUnitChange('WAREHOUSE')}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                        adjustUnit === 'WAREHOUSE' ? 'bg-[#4E342E] text-white' : 'text-[#5D4037]'
+                      }`}
+                    >
+                      {editingItem.unit}
+                    </button>
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-[#4E342E] mb-1">
-                  Số lượng tồn kho pha chế ({editingItem.unit})
+                  Số lượng tồn kho pha chế (
+                  {adjustUnit === 'BASE' && editingItem.baseUnit
+                    ? editingItem.baseUnit
+                    : editingItem.unit}
+                  )
                 </label>
                 <input
                   type="number"
@@ -391,9 +497,22 @@ export const BarStockPage: React.FC = () => {
                   step="any"
                   required
                   value={newBarStock}
-                  onChange={(e) => setNewBarStock(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val.length > 1 && val.startsWith('0') && !val.startsWith('0.')) {
+                      setNewBarStock(val.replace(/^0+(?=\d)/, ''));
+                    } else {
+                      setNewBarStock(val);
+                    }
+                  }}
                   className="w-full px-3.5 py-2 rounded-xl border border-[#DDD3CC] text-sm font-bold"
                 />
+                {editingItem.baseUnit && editingItem.conversionRate > 1 && (
+                  <div className="text-[11px] text-[#8D6E63] mt-1">
+                    Quy đổi lưu kho: <strong>{formatNumber(computedAdjustWarehouseQty, 3)} {editingItem.unit}</strong>{' '}
+                    (1 {editingItem.unit} = {formatNumber(editingItem.conversionRate, 4)} {editingItem.baseUnit})
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

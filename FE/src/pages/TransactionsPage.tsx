@@ -11,12 +11,14 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
+import { VietnameseDateInput } from '../components/VietnameseDateInputs';
 import { ImageLightbox } from '../components/ImageLightbox';
 import { SecureImage } from '../components/SecureImage';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import type { LookupOption, Product, StockTransaction, TransactionType } from '../types';
 import { formatDate, formatNumber, resolveMediaUrl, TX_TYPE_LABELS } from '../utils/format';
+import { compressImageFile } from '../utils/imageCompress';
 
 type ModeType = 'STOCK_OUT' | 'STOCK_IN' | 'STOCKTAKE' | 'WASTE_OUT';
 
@@ -42,7 +44,7 @@ const MODES: { key: ModeType; label: string; subtitle: string; submitLabel: stri
   {
     key: 'WASTE_OUT',
     label: 'XUẤT HỦY',
-    subtitle: 'Ghi nhận hàng hỏng, vỡ, hết hạn (bắt buộc nhập lý do)',
+    subtitle: 'Hủy hàng ở quầy pha chế theo ml / Gram hoặc ĐVT kho (trừ Kho pha chế)',
     submitLabel: 'LƯU PHIẾU XUẤT HỦY',
   },
 ];
@@ -50,18 +52,32 @@ const MODES: { key: ModeType; label: string; subtitle: string; submitLabel: stri
 interface DraftLine {
   product: Product;
   value: number;
+  rawValue: string;
+  wasteUnit?: 'BASE' | 'WAREHOUSE';
 }
 
 export const TransactionsPage: React.FC = () => {
   const { user } = useAuth();
   const { showSuccess, showError } = useToast();
   const isAdmin = user?.role === 'ADMIN';
+  const visibleModes = useMemo(
+    () => MODES.filter((m) => isAdmin || m.key !== 'STOCKTAKE'),
+    [isAdmin]
+  );
   const [mode, setMode] = useState<ModeType>('STOCK_OUT');
+
+  useEffect(() => {
+    if (!isAdmin && mode === 'STOCKTAKE') {
+      setMode('STOCK_OUT');
+    }
+  }, [isAdmin, mode]);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [shifts, setShifts] = useState<LookupOption[]>([]);
   const [staffList, setStaffList] = useState<LookupOption[]>([]);
   const [recentTransactions, setRecentTransactions] = useState<StockTransaction[]>([]);
+  const [txPage, setTxPage] = useState(1);
+  const TX_PAGE_SIZE = 10;
 
   const [txDate, setTxDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [shiftId, setShiftId] = useState<string>('');
@@ -95,12 +111,13 @@ export const TransactionsPage: React.FC = () => {
         apiRequest<Product[]>('/products?activeOnly=true'),
         apiRequest<LookupOption[]>('/lookups/shifts'),
         apiRequest<LookupOption[]>('/lookups/staff'),
-        apiRequest<StockTransaction[]>('/transactions?limit=15'),
+        apiRequest<StockTransaction[]>('/transactions'),
       ]);
       setProducts(prods);
       setShifts(shiftOpts);
       setStaffList(staffOpts);
-      setRecentTransactions(recent.slice(0, 10));
+      setRecentTransactions(recent);
+      setTxPage(1);
 
       if (shiftOpts.length > 0 && !shiftId) {
         setShiftId(String(shiftOpts[0].id));
@@ -126,11 +143,15 @@ export const TransactionsPage: React.FC = () => {
   }, [products, lines, productQuery]);
 
   const addProductLine = (product: Product) => {
+    const hasBaseUnit = Boolean(product.baseUnit && product.conversionRate > 1);
+    const initialVal = mode === 'STOCKTAKE' ? product.currentStock : 1;
     setLines((prev) => [
       ...prev,
       {
         product,
-        value: mode === 'STOCKTAKE' ? product.currentStock : 1,
+        value: initialVal,
+        rawValue: String(initialVal),
+        wasteUnit: hasBaseUnit ? 'BASE' : 'WAREHOUSE',
       },
     ]);
     setProductQuery('');
@@ -139,9 +160,37 @@ export const TransactionsPage: React.FC = () => {
   };
 
   const updateLineValue = (productId: number, nextVal: number) => {
-    const safeVal = Number.isNaN(nextVal) ? 0 : Math.max(0, nextVal);
+    const safeVal = Number.isNaN(nextVal) ? 0 : Math.max(0, Math.round(nextVal * 1000) / 1000);
     setLines((prev) =>
-      prev.map((l) => (l.product.id === productId ? { ...l, value: safeVal } : l))
+      prev.map((l) =>
+        l.product.id === productId ? { ...l, value: safeVal, rawValue: String(safeVal) } : l
+      )
+    );
+  };
+
+  const handleLineInputChange = (productId: number, rawInput: string) => {
+    if (rawInput === '') {
+      setLines((prev) =>
+        prev.map((l) => (l.product.id === productId ? { ...l, value: 0, rawValue: '' } : l))
+      );
+      return;
+    }
+    const cleaned =
+      rawInput.length > 1 && rawInput.startsWith('0') && !rawInput.startsWith('0.')
+        ? rawInput.replace(/^0+(?=\d)/, '')
+        : rawInput;
+    const parsed = Number(cleaned);
+    if (Number.isNaN(parsed) || parsed < 0) return;
+    setLines((prev) =>
+      prev.map((l) =>
+        l.product.id === productId ? { ...l, value: parsed, rawValue: cleaned } : l
+      )
+    );
+  };
+
+  const updateLineWasteUnit = (productId: number, nextUnit: 'BASE' | 'WAREHOUSE') => {
+    setLines((prev) =>
+      prev.map((l) => (l.product.id === productId ? { ...l, wasteUnit: nextUnit } : l))
     );
   };
 
@@ -149,17 +198,37 @@ export const TransactionsPage: React.FC = () => {
     setLines((prev) => prev.filter((l) => l.product.id !== productId));
   };
 
+  const getWarehouseQty = useCallback(
+    (line: DraftLine): number => {
+      if (mode === 'WASTE_OUT' && line.wasteUnit === 'BASE') {
+        const rate = line.product.conversionRate > 0 ? line.product.conversionRate : 1;
+        return Math.round((line.value / rate) * 1000) / 1000;
+      }
+      return line.value;
+    },
+    [mode]
+  );
+
   const computeAfterStock = (line: DraftLine): number => {
+    if (mode === 'WASTE_OUT') {
+      const curBar = line.product.barStock ?? 0;
+      return Math.max(0, curBar - getWarehouseQty(line));
+    }
     const cur = line.product.currentStock;
     if (mode === 'STOCK_IN') return cur + line.value;
-    if (mode === 'STOCK_OUT' || mode === 'WASTE_OUT') return cur - line.value;
+    if (mode === 'STOCK_OUT') return cur - line.value;
     return line.value;
   };
 
   const hasOverStock = useMemo(() => {
-    if (mode !== 'STOCK_OUT' && mode !== 'WASTE_OUT') return false;
-    return lines.some((l) => computeAfterStock(l) < 0 || l.value <= 0);
-  }, [lines, mode]);
+    if (mode === 'STOCK_OUT') {
+      return lines.some((l) => computeAfterStock(l) < 0 || l.value <= 0);
+    }
+    if (mode === 'WASTE_OUT') {
+      return lines.some((l) => getWarehouseQty(l) <= 0);
+    }
+    return false;
+  }, [lines, mode, getWarehouseQty]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -167,15 +236,19 @@ export const TransactionsPage: React.FC = () => {
     setError(null);
     setUploadingImage(true);
     try {
-      const formData = new FormData();
-      for (let i = 0; i < files.length; i++) {
-        formData.append('files', files[i]);
-      }
-      const res = await apiRequest<{ urls: string[] }>('/uploads/batch', {
-        method: 'POST',
-        body: formData,
-      });
-      setImageUrls((prev) => [...prev, ...res.urls]);
+      const uploadedUrls = await Promise.all(
+        Array.from(files).map(async (rawFile) => {
+          const compressed = await compressImageFile(rawFile);
+          const formData = new FormData();
+          formData.append('file', compressed);
+          const res = await apiRequest<{ url: string }>('/uploads', {
+            method: 'POST',
+            body: formData,
+          });
+          return res.url;
+        })
+      );
+      setImageUrls((prev) => [...prev, ...uploadedUrls]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể tải lên hình ảnh.');
     } finally {
@@ -235,7 +308,7 @@ export const TransactionsPage: React.FC = () => {
           imageUrls,
           items: lines.map((l) => ({
             productId: l.product.id,
-            quantity: l.value,
+            quantity: getWarehouseQty(l),
           })),
         }),
       });
@@ -294,10 +367,10 @@ export const TransactionsPage: React.FC = () => {
   }, [detailTx]);
 
   return (
-    <div className="space-y-5">
-      {/* 4 Mode Tabs: XUẤT KHO, NHẬP KHO, KIỂM KÊ, XUẤT HỦY */}
+    <div className="space-y-5 lg:h-full lg:overflow-y-auto lg:pr-1">
+      {/* Mode Tabs: XUẤT KHO, NHẬP KHO, KIỂM KÊ (ADMIN), XUẤT HỦY */}
       <div className="grid grid-cols-2 sm:inline-flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#EAE2DC] w-full sm:w-auto">
-        {MODES.map((m) => (
+        {visibleModes.map((m) => (
           <button
             key={m.key}
             onClick={() => {
@@ -305,7 +378,13 @@ export const TransactionsPage: React.FC = () => {
               setError(null);
               setSuccessMsg(null);
               if (m.key === 'STOCKTAKE') {
-                setLines((prev) => prev.map((l) => ({ ...l, value: l.product.currentStock })));
+                setLines((prev) =>
+                  prev.map((l) => ({
+                    ...l,
+                    value: l.product.currentStock,
+                    rawValue: String(l.product.currentStock),
+                  }))
+                );
               }
             }}
             className={`px-4 py-2 rounded-xl text-xs font-bold tracking-wide transition-colors cursor-pointer ${
@@ -342,11 +421,10 @@ export const TransactionsPage: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-[#4E342E] mb-1.5">Ngày lập phiếu</label>
-            <input
-              type="date"
+            <VietnameseDateInput
               value={txDate}
-              onChange={(e) => setTxDate(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-[#DDD3CC] text-sm focus:outline-none focus:border-[#4E342E]"
+              onChange={setTxDate}
+              className="w-full rounded-xl text-sm"
             />
           </div>
 
@@ -530,7 +608,11 @@ export const TransactionsPage: React.FC = () => {
                       <span className="font-medium text-[#2D1E1B]">{p.name}</span>
                     </div>
                     <span className="text-xs text-[#8D6E63]">
-                      Tồn: <strong>{formatNumber(p.currentStock)}</strong> {p.unit}
+                      {mode === 'WASTE_OUT' ? 'Tồn pha chế:' : 'Tồn:'}{' '}
+                      <strong>
+                        {formatNumber(mode === 'WASTE_OUT' ? p.barStock ?? 0 : p.currentStock)}
+                      </strong>{' '}
+                      {p.unit}
                     </span>
                   </button>
                 ))}
@@ -547,7 +629,7 @@ export const TransactionsPage: React.FC = () => {
             ) : (
               lines.map((line) => {
                 const after = computeAfterStock(line);
-                const overStock = (mode === 'STOCK_OUT' || mode === 'WASTE_OUT') && after < 0;
+                const overStock = mode === 'STOCK_OUT' && after < 0;
                 return (
                   <div
                     key={line.product.id}
@@ -584,9 +666,12 @@ export const TransactionsPage: React.FC = () => {
 
                     <div className="flex items-center justify-between text-xs text-[#5D4037] bg-white rounded-lg px-3 py-2 border border-[#EFE8E3]">
                       <div>
-                        Tồn hiện tại:{' '}
+                        {mode === 'WASTE_OUT' ? 'Tồn pha chế:' : 'Tồn hiện tại:'}{' '}
                         <strong className="text-[#2D1E1B]">
-                          {formatNumber(line.product.currentStock)} {line.product.unit}
+                          {formatNumber(
+                            mode === 'WASTE_OUT' ? line.product.barStock ?? 0 : line.product.currentStock
+                          )}{' '}
+                          {line.product.unit}
                         </strong>
                       </div>
                       <div>
@@ -597,10 +682,26 @@ export const TransactionsPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-semibold text-[#4E342E]">
-                        {mode === 'STOCKTAKE' ? 'Tồn thực tế' : 'Số lượng'} ({line.product.unit})
-                      </span>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-[#4E342E]">
+                          {mode === 'STOCKTAKE' ? 'Tồn thực tế' : 'Số lượng'}
+                        </span>
+                        {mode === 'WASTE_OUT' && line.product.baseUnit && line.product.conversionRate > 1 ? (
+                          <select
+                            value={line.wasteUnit || 'BASE'}
+                            onChange={(e) =>
+                              updateLineWasteUnit(line.product.id, e.target.value as 'BASE' | 'WAREHOUSE')
+                            }
+                            className="px-2 py-1 rounded-lg border border-[#DDD3CC] bg-white text-xs font-semibold text-[#4E342E]"
+                          >
+                            <option value="BASE">{line.product.baseUnit}</option>
+                            <option value="WAREHOUSE">{line.product.unit}</option>
+                          </select>
+                        ) : (
+                          <span className="text-xs text-[#795548]">({line.product.unit})</span>
+                        )}
+                      </div>
                       <div
                         className={`inline-flex items-center rounded-xl border bg-white ${
                           overStock ? 'border-[#C62828]' : 'border-[#DDD3CC]'
@@ -617,9 +718,9 @@ export const TransactionsPage: React.FC = () => {
                           type="number"
                           min={0}
                           step="any"
-                          value={line.value}
+                          value={line.rawValue}
                           onChange={(e) =>
-                            updateLineValue(line.product.id, Number(e.target.value))
+                            handleLineInputChange(line.product.id, e.target.value)
                           }
                           className={`w-16 text-center text-sm font-bold focus:outline-none ${
                             overStock ? 'text-[#C62828]' : 'text-[#2D1E1B]'
@@ -647,7 +748,9 @@ export const TransactionsPage: React.FC = () => {
                 <tr>
                   <th className="px-3.5 py-2.5">Mã</th>
                   <th className="px-3.5 py-2.5">Tên hàng</th>
-                  <th className="px-3.5 py-2.5 text-right">Tồn hiện tại</th>
+                  <th className="px-3.5 py-2.5 text-right">
+                    {mode === 'WASTE_OUT' ? 'Tồn pha chế' : 'Tồn hiện tại'}
+                  </th>
                   <th className="px-3.5 py-2.5 text-center">
                     {mode === 'STOCKTAKE' ? 'Tồn thực tế' : 'Số lượng'}
                   </th>
@@ -666,7 +769,11 @@ export const TransactionsPage: React.FC = () => {
                 ) : (
                   lines.map((line) => {
                     const after = computeAfterStock(line);
-                    const overStock = (mode === 'STOCK_OUT' || mode === 'WASTE_OUT') && after < 0;
+                    const overStock = mode === 'STOCK_OUT' && after < 0;
+                    const warehouseQty = getWarehouseQty(line);
+                    const hasBaseToggle =
+                      mode === 'WASTE_OUT' &&
+                      Boolean(line.product.baseUnit && line.product.conversionRate > 1);
                     return (
                       <tr
                         key={line.product.id}
@@ -685,7 +792,9 @@ export const TransactionsPage: React.FC = () => {
                           )}
                         </td>
                         <td className="px-3.5 py-3 text-right tabular-nums text-[#5D4037]">
-                          {formatNumber(line.product.currentStock)}
+                          {formatNumber(
+                            mode === 'WASTE_OUT' ? line.product.barStock ?? 0 : line.product.currentStock
+                          )}
                         </td>
                         <td className="px-3.5 py-3 text-center">
                           <div
@@ -704,9 +813,9 @@ export const TransactionsPage: React.FC = () => {
                               type="number"
                               min={0}
                               step="any"
-                              value={line.value}
+                              value={line.rawValue}
                               onChange={(e) =>
-                                updateLineValue(line.product.id, Number(e.target.value))
+                                handleLineInputChange(line.product.id, e.target.value)
                               }
                               className={`w-14 text-center text-sm font-bold focus:outline-none ${
                                 overStock ? 'text-[#C62828]' : 'text-[#2D1E1B]'
@@ -728,7 +837,32 @@ export const TransactionsPage: React.FC = () => {
                         >
                           {formatNumber(after)}
                         </td>
-                        <td className="px-3.5 py-3 text-[#5D4037]">{line.product.unit}</td>
+                        <td className="px-3.5 py-3 text-[#5D4037]">
+                          {hasBaseToggle ? (
+                            <div className="space-y-0.5">
+                              <select
+                                value={line.wasteUnit || 'BASE'}
+                                onChange={(e) =>
+                                  updateLineWasteUnit(
+                                    line.product.id,
+                                    e.target.value as 'BASE' | 'WAREHOUSE'
+                                  )
+                                }
+                                className="px-2 py-1 rounded-lg border border-[#DDD3CC] bg-white text-xs font-semibold text-[#4E342E]"
+                              >
+                                <option value="BASE">{line.product.baseUnit}</option>
+                                <option value="WAREHOUSE">{line.product.unit}</option>
+                              </select>
+                              {line.wasteUnit !== 'WAREHOUSE' && (
+                                <div className="text-[11px] text-[#8D6E63]">
+                                  ≈ {formatNumber(warehouseQty, 3)} {line.product.unit}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            line.product.unit
+                          )}
+                        </td>
                         <td className="px-3.5 py-3 text-center">
                           <button
                             type="button"
@@ -776,74 +910,136 @@ export const TransactionsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Recent Transactions Preview */}
-      {recentTransactions.length > 0 && (
-        <div className="bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#EAE2DC] flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#2D1E1B]">Phiếu kho vừa lập gần đây</h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left min-w-[760px]">
-              <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] whitespace-nowrap">
-                <tr>
-                  <th className="px-4 py-2.5">Mã phiếu</th>
-                  <th className="px-4 py-2.5">Ngày</th>
-                  <th className="px-4 py-2.5">Loại</th>
-                  <th className="px-4 py-2.5">Ca</th>
-                  <th className="px-4 py-2.5">Người lập</th>
-                  <th className="px-4 py-2.5">Chi tiết</th>
-                  <th className="px-4 py-2.5 text-center">Trạng thái</th>
-                  <th className="px-4 py-2.5 text-center">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F2ECE8]">
-                {recentTransactions.map((tx) => (
-                  <tr
-                    key={tx.id}
-                    onClick={() => openDetailModal(tx)}
-                    className="hover:bg-[#FAF8F6] cursor-pointer"
-                  >
-                    <td className="px-4 py-2.5 font-mono font-semibold text-[#4E342E] whitespace-nowrap">{tx.code}</td>
-                    <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(tx.txDate)}</td>
-                    <td className="px-4 py-2.5 whitespace-nowrap">{TX_TYPE_LABELS[tx.type] ?? tx.type}</td>
-                    <td className="px-4 py-2.5 text-[#795548] whitespace-nowrap">{tx.shiftName || '-'}</td>
-                    <td className="px-4 py-2.5 whitespace-nowrap">{tx.createdByName}</td>
-                    <td className="px-4 py-2.5 text-[#5D4037]">
-                      {tx.items
-                        .map((i) => `${i.productCode} (${formatNumber(i.quantity)} ${i.unit})`)
-                        .join(', ')}
-                    </td>
-                    <td className="px-4 py-2.5 text-center">
-                      <span
-                        className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                          tx.status === 'POSTED'
-                            ? 'bg-[#EAF6EE] text-[#1E7E45]'
-                            : 'bg-gray-100 text-gray-500'
-                        }`}
-                      >
-                        {tx.status === 'POSTED' ? 'ĐÃ LƯU' : 'ĐÃ HỦY'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-center">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openDetailModal(tx);
-                        }}
-                        className="inline-flex items-center gap-1 font-semibold text-[#4E342E] hover:underline cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Chi tiết</span>
-                      </button>
-                    </td>
+      {/* Recent Transactions Paginated (10 per page) */}
+      {recentTransactions.length > 0 && (() => {
+        const totalTxPages = Math.max(1, Math.ceil(recentTransactions.length / TX_PAGE_SIZE));
+        const safePage = Math.min(txPage, totalTxPages);
+        const startIdx = (safePage - 1) * TX_PAGE_SIZE;
+        const paginatedTransactions = recentTransactions.slice(startIdx, startIdx + TX_PAGE_SIZE);
+        return (
+          <div className="bg-white rounded-2xl border border-[#EAE2DC] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#EAE2DC] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-[#2D1E1B]">Danh sách phiếu kho</h3>
+                <span className="px-2 py-0.5 rounded-full bg-[#FAF6F2] border border-[#EAE2DC] text-[11px] font-semibold text-[#795548]">
+                  {recentTransactions.length} phiếu
+                </span>
+              </div>
+              {totalTxPages > 1 && (
+                <span className="text-xs text-[#8D6E63]">
+                  Trang {safePage} / {totalTxPages}
+                </span>
+              )}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left min-w-[760px]">
+                <thead className="bg-[#FAF6F2] border-b border-[#EAE2DC] text-[#795548] whitespace-nowrap">
+                  <tr>
+                    <th className="px-4 py-2.5">Mã phiếu</th>
+                    <th className="px-4 py-2.5">Ngày</th>
+                    <th className="px-4 py-2.5">Loại</th>
+                    <th className="px-4 py-2.5">Ca</th>
+                    <th className="px-4 py-2.5">Người lập</th>
+                    <th className="px-4 py-2.5 text-center">Trạng thái</th>
+                    <th className="px-4 py-2.5 text-center">Thao tác</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#F2ECE8]">
+                  {paginatedTransactions.map((tx) => (
+                    <tr
+                      key={tx.id}
+                      onClick={() => openDetailModal(tx)}
+                      className="hover:bg-[#FAF8F6] cursor-pointer"
+                    >
+                      <td className="px-4 py-2.5 font-mono font-semibold text-[#4E342E] whitespace-nowrap">{tx.code}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(tx.txDate)}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">{TX_TYPE_LABELS[tx.type] ?? tx.type}</td>
+                      <td className="px-4 py-2.5 text-[#795548] whitespace-nowrap">{tx.shiftName || '-'}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">{tx.createdByName}</td>
+                      <td className="px-4 py-2.5 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                            tx.status === 'POSTED'
+                              ? 'bg-[#EAF6EE] text-[#1E7E45]'
+                              : 'bg-gray-100 text-gray-500'
+                          }`}
+                        >
+                          {tx.status === 'POSTED' ? 'ĐÃ LƯU' : 'ĐÃ HỦY'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDetailModal(tx);
+                          }}
+                          className="inline-flex items-center gap-1 font-semibold text-[#4E342E] hover:underline cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Chi tiết</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {totalTxPages > 1 && (
+              <div className="px-5 py-3 border-t border-[#EAE2DC] bg-[#FAF8F6] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#8D6E63]">
+                  Hiển thị {startIdx + 1}–{Math.min(startIdx + TX_PAGE_SIZE, recentTransactions.length)} / {recentTransactions.length} phiếu
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setTxPage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1.5 rounded-full border border-[#DDD3CC] bg-white text-[#5D4037] font-semibold disabled:opacity-40 hover:bg-[#FAF6F2] cursor-pointer disabled:cursor-default"
+                  >
+                    Trước
+                  </button>
+                  {Array.from({ length: totalTxPages }, (_, idx) => idx + 1)
+                    .filter((p) => p === 1 || p === totalTxPages || Math.abs(p - safePage) <= 1)
+                    .reduce<(number | '...')[]>((acc, p, idx, arr) => {
+                      if (idx > 0 && p - arr[idx - 1] > 1) acc.push('...');
+                      acc.push(p);
+                      return acc;
+                    }, [])
+                    .map((item, idx) =>
+                      item === '...' ? (
+                        <span key={`dots-${idx}`} className="px-1.5 text-[#8D6E63]">
+                          ...
+                        </span>
+                      ) : (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() => setTxPage(item)}
+                          className={`w-7 h-7 rounded-full font-semibold cursor-pointer ${
+                            safePage === item
+                              ? 'bg-[#4E342E] text-white'
+                              : 'bg-white border border-[#DDD3CC] text-[#5D4037] hover:bg-[#FAF6F2]'
+                          }`}
+                        >
+                          {item}
+                        </button>
+                      )
+                    )}
+                  <button
+                    type="button"
+                    disabled={safePage >= totalTxPages}
+                    onClick={() => setTxPage((p) => Math.min(totalTxPages, p + 1))}
+                    className="px-3 py-1.5 rounded-full border border-[#DDD3CC] bg-white text-[#5D4037] font-semibold disabled:opacity-40 hover:bg-[#FAF6F2] cursor-pointer disabled:cursor-default"
+                  >
+                    Sau
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Detail & Delete Popup Modal */}
       {detailTx && (

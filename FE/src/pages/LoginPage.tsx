@@ -54,24 +54,29 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F6] flex flex-col justify-center items-center p-4 sm:p-6">
-      <div className="w-full max-w-[440px]">
+    <div
+      className="relative min-h-screen flex flex-col justify-center items-center p-4 sm:p-6 bg-cover bg-center bg-no-repeat"
+      style={{ backgroundImage: "url('/bg-alltime.jpg')" }}
+    >
+      <div className="absolute inset-0 bg-[#1F1512]/55 backdrop-blur-[2px]" />
+
+      <div className="relative z-10 w-full max-w-[440px]">
         {/* Brand Header */}
         <div className="text-center mb-6">
           <img
             src="/logo-alltime.jpg"
             alt="KHO ALL TIME"
-            className="w-16 h-16 rounded-2xl object-cover shadow-sm mx-auto mb-3 border border-[#EAE2DC]"
+            className="w-16 h-16 rounded-2xl object-cover shadow-lg mx-auto mb-3 border border-white/40"
           />
-          <h1 className="text-xl font-bold tracking-wide text-[#2D1E1B]">KHO ALL TIME</h1>
-          <p className="text-xs text-[#8D6E63] mt-1">
+          <h1 className="text-xl font-bold tracking-wide text-white drop-shadow-sm">KHO ALL TIME</h1>
+          <p className="text-xs text-white/85 mt-1 drop-shadow-sm">
             Hệ thống Quản lý Xuất Nhập Tồn &amp; Sổ Mượn Trả Chi Nhánh
           </p>
         </div>
 
         {mode === 'login' ? (
           /* Hình 1: Đăng nhập */
-          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-sm p-5 sm:p-7">
+          <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-white/50 shadow-2xl p-5 sm:p-7">
             <h2 className="text-lg font-bold text-[#2D1E1B]">Đăng nhập hệ thống</h2>
             <p className="text-xs text-[#8D6E63] mt-0.5 mb-5">
               Truy cập kho tổng và lập phiếu xuất nhập theo ca làm việc
@@ -93,7 +98,6 @@ export const LoginPage: React.FC = () => {
                   required
                   value={loginUsername}
                   onChange={(e) => setLoginUsername(e.target.value)}
-                  placeholder="Ví dụ: admin hoặc thong"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD3CC] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4E342E]/20 focus:border-[#4E342E]"
                 />
               </div>
@@ -108,7 +112,6 @@ export const LoginPage: React.FC = () => {
                     required
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••••••"
                     className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#DDD3CC] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#4E342E]/20 focus:border-[#4E342E]"
                   />
                   <button
@@ -121,7 +124,7 @@ export const LoginPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center text-xs">
                 <label className="flex items-center gap-2 text-[#5D4037] cursor-pointer">
                   <input
                     type="checkbox"
@@ -131,7 +134,6 @@ export const LoginPage: React.FC = () => {
                   />
                   <span>Ghi nhớ đăng nhập</span>
                 </label>
-                <span className="text-[#8D6E63]">Liên hệ Chủ quán nếu quên mật khẩu</span>
               </div>
 
               <button
@@ -159,7 +161,7 @@ export const LoginPage: React.FC = () => {
           </div>
         ) : (
           /* Hình 2: Đăng ký */
-          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-sm p-5 sm:p-7">
+          <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-white/50 shadow-2xl p-5 sm:p-7">
             <h2 className="text-lg font-bold text-[#2D1E1B]">Đăng ký tài khoản mới</h2>
             <p className="text-xs text-[#8D6E63] mt-0.5 mb-5">
               Dành cho nhân viên pha chế hoặc quản lý kho mới nhận ca

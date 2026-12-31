@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Lock, Pencil, Plus, X } from 'lucide-react';
+import { Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import type { BranchItem, ShiftItem, UserRole, UserSummary } from '../types';
 
 export const AdminPage: React.FC = () => {
   const { user } = useAuth();
+  const { showSuccess, showError } = useToast();
   const isAdmin = user?.role === 'ADMIN';
 
   const [users, setUsers] = useState<UserSummary[]>([]);
@@ -23,6 +25,9 @@ export const AdminPage: React.FC = () => {
   const [uRole, setURole] = useState<UserRole>('STAFF');
   const [uActive, setUActive] = useState(true);
   const [savingUser, setSavingUser] = useState(false);
+  const [togglingUserId, setTogglingUserId] = useState<number | null>(null);
+  const [deletingUser, setDeletingUser] = useState<UserSummary | null>(null);
+  const [deletingUserBusy, setDeletingUserBusy] = useState(false);
 
   // Shift Modal
   const [showShiftModal, setShowShiftModal] = useState(false);
@@ -37,12 +42,12 @@ export const AdminPage: React.FC = () => {
   const [branchNote, setBranchNote] = useState('');
   const [branchActive, setBranchActive] = useState(true);
 
-  const loadAdminData = useCallback(async () => {
+  const loadAdminData = useCallback(async (silent = false) => {
     if (!isAdmin) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const [uList, sList, bList] = await Promise.all([
@@ -56,7 +61,7 @@ export const AdminPage: React.FC = () => {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể tải dữ liệu quản trị.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [isAdmin]);
 
@@ -125,11 +130,55 @@ export const AdminPage: React.FC = () => {
         });
       }
       setShowUserModal(false);
-      await loadAdminData();
+      showSuccess(editingUser ? 'Đã cập nhật thông tin tài khoản.' : 'Đã tạo tài khoản nhân viên mới.');
+      await loadAdminData(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Không thể lưu tài khoản.');
+      const msg = err instanceof ApiError ? err.message : 'Không thể lưu tài khoản.';
+      setError(msg);
+      showError(msg);
     } finally {
       setSavingUser(false);
+    }
+  };
+
+  const handleToggleUserActive = async (target: UserSummary) => {
+    setTogglingUserId(target.id);
+    setError(null);
+    try {
+      const updated = await apiRequest<UserSummary>(`/admin/users/${target.id}/toggle-active`, {
+        method: 'PATCH',
+      });
+      setUsers((prev) => prev.map((u) => (u.id === target.id ? updated : u)));
+      showSuccess(
+        updated.isActive
+          ? `Đã bật hoạt động tài khoản @${updated.username}`
+          : `Đã tắt hoạt động tài khoản @${updated.username}`
+      );
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không thể đổi trạng thái tài khoản.';
+      setError(msg);
+      showError(msg);
+    } finally {
+      setTogglingUserId(null);
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!deletingUser) return;
+    setDeletingUserBusy(true);
+    setError(null);
+    try {
+      await apiRequest(`/admin/users/${deletingUser.id}`, { method: 'DELETE' });
+      setUsers((prev) => prev.filter((u) => u.id !== deletingUser.id));
+      showSuccess(`Đã xóa tài khoản @${deletingUser.username}`);
+      setDeletingUser(null);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không thể xóa tài khoản.';
+      setError(msg);
+      showError(msg);
+      setDeletingUser(null);
+    } finally {
+      setDeletingUserBusy(false);
     }
   };
 
@@ -149,7 +198,7 @@ export const AdminPage: React.FC = () => {
         });
       }
       setShowShiftModal(false);
-      await loadAdminData();
+      await loadAdminData(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể lưu ca làm việc.');
     }
@@ -179,14 +228,14 @@ export const AdminPage: React.FC = () => {
         });
       }
       setShowBranchModal(false);
-      await loadAdminData();
+      await loadAdminData(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể lưu chi nhánh.');
     }
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 lg:h-full lg:overflow-y-auto lg:pr-1">
       {error && (
         <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
           {error}
@@ -223,7 +272,7 @@ export const AdminPage: React.FC = () => {
                   <th className="px-4 py-3 font-semibold">Vai trò</th>
                   <th className="px-4 py-3 font-semibold">Quyền hạn tóm tắt</th>
                   <th className="px-4 py-3 font-semibold text-center">Trạng thái</th>
-                  <th className="px-4 py-3 font-semibold text-center">Sửa</th>
+                  <th className="px-4 py-3 font-semibold text-center">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2ECE8]">
@@ -234,49 +283,93 @@ export const AdminPage: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  users.map((u) => (
-                    <tr key={u.id} className="hover:bg-[#FAF8F6]">
-                      <td className="px-4 py-3.5">
-                        <div className="font-semibold text-[#2D1E1B]">{u.fullName}</div>
-                        <div className="text-[11px] text-[#8D6E63]">@{u.username}</div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <span
-                          className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${
-                            u.role === 'ADMIN'
-                              ? 'bg-[#4E342E] text-white'
-                              : 'bg-[#F3ECE6] text-[#5D4037]'
-                          }`}
-                        >
-                          {u.role === 'ADMIN' ? 'Chủ quán - ADMIN' : 'Nhân viên - STAFF'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#5D4037]">
-                        {u.role === 'ADMIN'
-                          ? 'Toàn quyền sửa phiếu & danh mục'
-                          : 'Chỉ tạo phiếu & xem tồn'}
-                      </td>
-                      <td className="px-4 py-3.5 text-center">
-                        <span
-                          className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                            u.isActive
-                              ? 'bg-[#EAF6EE] text-[#1E7E45]'
-                              : 'bg-gray-100 text-gray-500'
-                          }`}
-                        >
-                          {u.isActive ? 'Đang hoạt động' : 'Đã khóa'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-center">
-                        <button
-                          onClick={() => openEditUser(u)}
-                          className="p-1.5 rounded-lg hover:bg-[#FAF6F2] text-[#4E342E] cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  users.map((u) => {
+                    const isSelf = user?.id === u.id;
+                    const isToggling = togglingUserId === u.id;
+                    return (
+                      <tr key={u.id} className="hover:bg-[#FAF8F6]">
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-[#2D1E1B]">{u.fullName}</div>
+                          <div className="text-[11px] text-[#8D6E63]">@{u.username}</div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span
+                            className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${
+                              u.role === 'ADMIN'
+                                ? 'bg-[#4E342E] text-white'
+                                : 'bg-[#F3ECE6] text-[#5D4037]'
+                            }`}
+                          >
+                            {u.role === 'ADMIN' ? 'Chủ quán - ADMIN' : 'Nhân viên - STAFF'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#5D4037]">
+                          {u.role === 'ADMIN'
+                            ? 'Toàn quyền sửa phiếu & danh mục'
+                            : 'Chỉ tạo phiếu & xem tồn'}
+                        </td>
+                        <td className="px-4 py-3.5 text-center">
+                          <div className="inline-flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={u.isActive}
+                              disabled={isSelf || isToggling}
+                              title={
+                                isSelf
+                                  ? 'Không thể tắt tài khoản đang đăng nhập'
+                                  : u.isActive
+                                  ? 'Bấm để tắt hoạt động'
+                                  : 'Bấm để bật hoạt động'
+                              }
+                              onClick={() => handleToggleUserActive(u)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                                u.isActive ? 'bg-[#1E7E45]' : 'bg-gray-300'
+                              } ${isSelf || isToggling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                            >
+                              <span
+                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                                  u.isActive ? 'translate-x-4.5' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
+                            <span
+                              className={`text-[11px] font-bold whitespace-nowrap ${
+                                u.isActive ? 'text-[#1E7E45]' : 'text-gray-500'
+                              }`}
+                            >
+                              {u.isActive ? 'Hoạt động' : 'Không hoạt động'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-center">
+                          <div className="inline-flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              title="Sửa tài khoản"
+                              onClick={() => openEditUser(u)}
+                              className="p-1.5 rounded-lg hover:bg-[#FAF6F2] text-[#4E342E] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSelf}
+                              title={isSelf ? 'Không thể xóa tài khoản đang đăng nhập' : 'Xóa tài khoản'}
+                              onClick={() => setDeletingUser(u)}
+                              className={`p-1.5 rounded-lg ${
+                                isSelf
+                                  ? 'text-gray-300 cursor-not-allowed'
+                                  : 'hover:bg-red-50 text-[#8D6E63] hover:text-[#C62828] cursor-pointer'
+                              }`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -585,6 +678,38 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Delete User Confirmation Modal */}
+      {deletingUser && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-[#EAE2DC] shadow-xl w-full max-w-md p-6 space-y-4">
+            <h2 className="text-base font-bold text-[#2D1E1B]">Xác nhận xóa tài khoản</h2>
+            <p className="text-sm text-[#5D4037]">
+              Bạn có chắc chắn muốn xóa tài khoản <strong>{deletingUser.fullName}</strong> (<code>@{deletingUser.username}</code>) không?
+            </p>
+            <p className="text-xs text-[#8D6E63]">
+              Lưu ý: Nếu tài khoản đã có lịch sử lập phiếu hoặc thao tác hệ thống, hãy tắt trạng thái hoạt động thay vì xóa để bảo toàn dữ liệu kiểm kê.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingUserBusy}
+                onClick={() => setDeletingUser(null)}
+                className="px-4 py-2 rounded-full border border-[#DDD3CC] text-xs font-semibold text-[#5D4037] cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deletingUserBusy}
+                onClick={handleDeleteUser}
+                className="px-5 py-2 rounded-full bg-[#C62828] hover:bg-red-800 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {deletingUserBusy ? 'Đang xóa...' : 'Xác nhận xóa'}
+              </button>
+            </div>
           </div>
         </div>
       )}

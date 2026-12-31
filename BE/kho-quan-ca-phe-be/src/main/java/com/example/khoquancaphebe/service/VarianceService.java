@@ -42,7 +42,8 @@ public class VarianceService {
                         i.getMenuItem().getId(),
                         i.getMenuItem().getCode(),
                         i.getMenuItem().getName(),
-                        i.getSoldQty()
+                        i.getSoldQty(),
+                        inferSalesUnit(i.getMenuItem())
                 ))
                 .toList();
 
@@ -75,6 +76,8 @@ public class VarianceService {
                 .createdBy(actor)
                 .build());
 
+        Map<Long, BigDecimal> oldConsumedWarehouse = computeConsumedWarehouseByProduct(log.getItems());
+
         log.setNote(req.note() != null && !req.note().isBlank() ? req.note().trim() : null);
         log.getItems().clear();
         if (isUpdate) {
@@ -93,6 +96,9 @@ public class VarianceService {
         }
 
         DailySalesLog saved = salesLogRepository.save(log);
+        Map<Long, BigDecimal> newConsumedWarehouse = computeConsumedWarehouseByProduct(saved.getItems());
+        applyBarStockDelta(oldConsumedWarehouse, newConsumedWarehouse);
+
         auditLogService.log(
                 AuditEntityType.SALES_LOG,
                 String.valueOf(saved.getId()),
@@ -109,11 +115,73 @@ public class VarianceService {
     @Transactional
     public void deleteSalesItem(LocalDate fromDate, LocalDate toDate, Long shiftId, Long menuItemId) {
         List<DailySalesLog> logs = salesLogRepository.findByDateRangeAndOptionalShift(fromDate, toDate, shiftId);
+        Map<Long, BigDecimal> restoredByProduct = new HashMap<>();
         for (DailySalesLog log : logs) {
-            boolean removed = log.getItems().removeIf(i -> i.getMenuItem().getId().equals(menuItemId));
-            if (removed) {
+            List<DailySalesItem> toRemove = log.getItems().stream()
+                    .filter(i -> i.getMenuItem().getId().equals(menuItemId))
+                    .toList();
+            if (!toRemove.isEmpty()) {
+                Map<Long, BigDecimal> removedMap = computeConsumedWarehouseByProduct(toRemove);
+                removedMap.forEach((pid, qty) -> restoredByProduct.merge(pid, qty, BigDecimal::add));
+                log.getItems().removeAll(toRemove);
                 salesLogRepository.save(log);
             }
+        }
+        applyBarStockDelta(restoredByProduct, Map.of());
+    }
+
+    @Transactional
+    public void clearSalesLogs(LocalDate fromDate, LocalDate toDate, Long shiftId) {
+        List<DailySalesLog> logs = salesLogRepository.findByDateRangeAndOptionalShift(fromDate, toDate, shiftId);
+        if (logs.isEmpty()) {
+            return;
+        }
+        salesLogRepository.deleteAll(logs);
+
+        auditLogService.log(
+                AuditEntityType.SALES_LOG,
+                fromDate + "_" + toDate,
+                AuditAction.CANCEL,
+                authService.getCurrentUserEntity(),
+                null,
+                Map.of("fromDate", fromDate.toString(), "toDate", toDate.toString(), "clearedLogs", logs.size()),
+                "Làm mới dữ liệu sản lượng bán từ " + fromDate + " đến " + toDate
+        );
+    }
+
+    private Map<Long, BigDecimal> computeConsumedWarehouseByProduct(List<DailySalesItem> items) {
+        Map<Long, BigDecimal> map = new HashMap<>();
+        if (items == null) return map;
+        for (DailySalesItem item : items) {
+            if (item.getSoldQty() == null || item.getSoldQty() <= 0 || item.getMenuItem() == null) continue;
+            for (MenuItemRecipe recipe : item.getMenuItem().getRecipes()) {
+                Product p = recipe.getProduct();
+                BigDecimal rate = p.getConversionRate() != null && p.getConversionRate().compareTo(BigDecimal.ZERO) > 0
+                        ? p.getConversionRate()
+                        : BigDecimal.ONE;
+                BigDecimal consumedWarehouse = recipe.getQuantityPerUnit()
+                        .multiply(BigDecimal.valueOf(item.getSoldQty()))
+                        .divide(rate, 4, RoundingMode.HALF_UP);
+                map.merge(p.getId(), consumedWarehouse, BigDecimal::add);
+            }
+        }
+        return map;
+    }
+
+    private void applyBarStockDelta(Map<Long, BigDecimal> oldConsumed, Map<Long, BigDecimal> newConsumed) {
+        Set<Long> productIds = new TreeSet<>();
+        productIds.addAll(oldConsumed.keySet());
+        productIds.addAll(newConsumed.keySet());
+        for (Long pid : productIds) {
+            BigDecimal oldQty = oldConsumed.getOrDefault(pid, BigDecimal.ZERO);
+            BigDecimal newQty = newConsumed.getOrDefault(pid, BigDecimal.ZERO);
+            BigDecimal delta = oldQty.subtract(newQty);
+            if (delta.compareTo(BigDecimal.ZERO) == 0) continue;
+            productRepository.findByIdForUpdate(pid).ifPresent(p -> {
+                BigDecimal currentBar = p.getBarStock() != null ? p.getBarStock() : BigDecimal.ZERO;
+                p.setBarStock(currentBar.add(delta).max(BigDecimal.ZERO));
+                productRepository.save(p);
+            });
         }
     }
 
@@ -170,7 +238,13 @@ public class VarianceService {
         }
 
         List<SalesItemOutput> soldSummary = soldMap.values().stream()
-                .map(s -> new SalesItemOutput(s.menuItem.getId(), s.menuItem.getCode(), s.menuItem.getName(), s.soldQty))
+                .map(s -> new SalesItemOutput(
+                        s.menuItem.getId(),
+                        s.menuItem.getCode(),
+                        s.menuItem.getName(),
+                        s.soldQty,
+                        inferSalesUnit(s.menuItem)
+                ))
                 .toList();
 
         List<ReconciliationRow> rows = productMap.values().stream()
@@ -230,6 +304,18 @@ public class VarianceService {
                 .toList();
 
         return new ReconciliationResponse(fromDate, fromDate, toDate, shiftId, shiftName, soldSummary, rows);
+    }
+
+    private static String inferSalesUnit(MenuItem menuItem) {
+        if (menuItem == null) return "ly";
+        String combined = ((menuItem.getCategory() != null ? menuItem.getCategory() : "") + " "
+                + (menuItem.getName() != null ? menuItem.getName() : "")).toLowerCase(Locale.ROOT);
+        if (combined.contains("bánh") || combined.contains("croissant") || combined.contains("muffin")
+                || combined.contains("cookie") || combined.contains("tiramisu") || combined.contains("mousse")
+                || combined.contains("cake") || combined.contains("pastry")) {
+            return "cái";
+        }
+        return "ly";
     }
 
     private static class SalesAccumulator {

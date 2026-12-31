@@ -14,6 +14,7 @@ const RecipesPage = lazy(() => import('./pages/RecipesPage').then((m) => ({ defa
 const VariancePage = lazy(() => import('./pages/VariancePage').then((m) => ({ default: m.VariancePage })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+// const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 
 const PageFallback: React.FC = () => (
   <div className="py-16 flex flex-col items-center justify-center gap-2 text-sm text-[#8D6E63]">
@@ -64,6 +65,8 @@ const AppRoutes: React.FC = () => {
           <Route path="/recipes" element={<AdminRoute><RecipesPage /></AdminRoute>} />
           <Route path="/variance" element={<AdminRoute><VariancePage /></AdminRoute>} />
           <Route path="/reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />
+          {/* Tạm ẩn chức năng Biểu đồ (bỏ comment để bật lại khi cần) */}
+          {/* <Route path="/dashboard" element={<AdminRoute><DashboardPage /></AdminRoute>} /> */}
           <Route path="/products" element={<AdminRoute><CatalogPage /></AdminRoute>} />
           <Route path="/admin" element={<AdminRoute><AdminPage /></AdminRoute>} />
         </Route>

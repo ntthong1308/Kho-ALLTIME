@@ -70,6 +70,13 @@ public class ProductController {
         return ResponseEntity.ok(productService.toggleActive(id));
     }
 
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteProduct(@PathVariable Long id) {
+        productService.deleteProduct(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @PatchMapping("/{id}/bar-stock")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ProductResponse> updateBarStock(

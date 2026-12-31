@@ -40,7 +40,8 @@ public class VarianceDtos {
             Long menuItemId,
             String menuItemCode,
             String menuItemName,
-            Integer soldQty
+            Integer soldQty,
+            String unit
     ) {
     }
 
@@ -73,6 +74,26 @@ public class VarianceDtos {
             BigDecimal varianceBaseQty,
             BigDecimal varianceWarehouseQty,
             String evaluation
+    ) {
+    }
+
+    public record ExcelUnmatchedRow(
+            int rowNumber,
+            String itemCode,
+            String itemName,
+            Integer soldQty,
+            String unit
+    ) {
+    }
+
+    public record ExcelImportPreviewResponse(
+            String sheetUsed,
+            LocalDate detectedFromDate,
+            LocalDate detectedToDate,
+            int totalRowsRead,
+            int totalMatchedQty,
+            List<SalesItemOutput> matchedItems,
+            List<ExcelUnmatchedRow> unmatchedItems
     ) {
     }
 }

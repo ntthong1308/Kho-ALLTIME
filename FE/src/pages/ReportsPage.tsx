@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Eye, Search, ShieldAlert, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../api/client';
+import { VietnameseDateInput } from '../components/VietnameseDateInputs';
 import { ImageLightbox } from '../components/ImageLightbox';
 import { SecureImage } from '../components/SecureImage';
 import { useAuth } from '../context/AuthContext';
@@ -185,7 +186,7 @@ export const ReportsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 lg:h-full lg:overflow-y-auto lg:pr-1">
       {/* Top Filter Bar (Hình 9) */}
       <form
         onSubmit={handleSearchReports}
@@ -193,18 +194,16 @@ export const ReportsPage: React.FC = () => {
       >
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5 text-xs">
-            <input
-              type="date"
+            <VietnameseDateInput
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="px-3 py-2 rounded-full border border-[#DDD3CC] text-xs"
+              onChange={setFromDate}
+              className="rounded-full"
             />
             <span className="text-[#8D6E63]">-</span>
-            <input
-              type="date"
+            <VietnameseDateInput
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="px-3 py-2 rounded-full border border-[#DDD3CC] text-xs"
+              onChange={setToDate}
+              className="rounded-full"
             />
           </div>
 

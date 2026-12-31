@@ -7,6 +7,8 @@ import com.example.khoquancaphebe.repository.DailySalesItemRepository;
 import com.example.khoquancaphebe.repository.MenuItemRepository;
 import com.example.khoquancaphebe.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,7 @@ public class MenuRecipeService {
     private final AuditLogService auditLogService;
 
     @Transactional(readOnly = true)
+    @Cacheable("menu_items")
     public List<MenuItemResponse> listMenuItems() {
         return menuItemRepository.findAllByOrderByCodeAsc().stream()
                 .map(this::toResponse)
@@ -31,6 +34,7 @@ public class MenuRecipeService {
     }
 
     @Transactional
+    @CacheEvict(value = "menu_items", allEntries = true)
     public MenuItemResponse createMenuItem(CreateMenuItemRequest req) {
         String code = req.code() == null || req.code().isBlank()
                 ? generateMenuCode()
@@ -52,6 +56,7 @@ public class MenuRecipeService {
     }
 
     @Transactional
+    @CacheEvict(value = "menu_items", allEntries = true)
     public MenuItemResponse updateMenuItem(Long id, UpdateMenuItemRequest req) {
         MenuItem item = menuItemRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy món bán."));
@@ -61,6 +66,7 @@ public class MenuRecipeService {
     }
 
     @Transactional
+    @CacheEvict(value = "menu_items", allEntries = true)
     public void deleteMenuItem(Long id) {
         MenuItem item = menuItemRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy món bán."));
@@ -69,6 +75,7 @@ public class MenuRecipeService {
     }
 
     @Transactional
+    @CacheEvict(value = "menu_items", allEntries = true)
     public MenuItemResponse duplicateMenuItem(Long id) {
         MenuItem source = menuItemRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy món bán."));
@@ -96,6 +103,7 @@ public class MenuRecipeService {
     }
 
     @Transactional
+    @CacheEvict(value = "menu_items", allEntries = true)
     public MenuItemResponse saveRecipes(Long menuItemId, SaveRecipesRequest req) {
         MenuItem menuItem = menuItemRepository.findById(menuItemId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy món bán."));
